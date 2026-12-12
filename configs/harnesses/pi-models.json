@@ -1,0 +1,43 @@
+{
+  "providers": {
+    "qwen4-local": {
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "compat": {
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": false,
+        "supportsUsageInStreaming": true,
+        "maxTokensField": "max_tokens",
+        "thinkingFormat": "chat-template",
+        "chatTemplateKwargs": {
+          "enable_thinking": {
+            "$var": "thinking.enabled"
+          },
+          "preserve_thinking": true
+        },
+        "thinkingTokenBudgetField": "thinking_budget"
+      },
+      "models": [
+        {
+          "id": "qwen4-35b-iq3xxs-local",
+          "name": "Qwen4 35B-A3B ISTA IQ3_XXS (local RustingStrata Vulkan, 128K q4, ~97-103 tok/s)",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
+          "id": "qwen4-35b-iq3xxs-64k",
+          "name": "Qwen4 35B-A3B ISTA IQ3_XXS (local RustingStrata Vulkan, 64K q4)",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 65536,
+          "maxTokens": 32768,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        }
+      ]
+    }
+  }
+}

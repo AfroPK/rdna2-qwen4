@@ -1,0 +1,15 @@
+diff --git a/src/gpu_model.rs b/src/gpu_model.rs
+index bb4f76a..82e0da1 100644
+--- a/src/gpu_model.rs
++++ b/src/gpu_model.rs
+@@ -1656,7 +1656,9 @@ impl<'a> GpuModel<'a> {
+                 // leaving rounding slack). `after_pools` counts the ones that are known; the backend also grows some
+                 // scratch lazily after the slots (the int8 activation buffer of `q8_x`, which `lazy_scratch` sizes from the chunk
+                 // and the widest GEMM input), and the floor refuses it when the slots took free minus margin to the byte.
+-                None => free1.saturating_sub(vram_margin + if floor_on { lazy_scratch(c, pf.as_ref().map_or(0, |p| p.chunk)) } else { 0 }).saturating_sub(after_pools(&*gpu, m)),
++                // Always reserve `lazy_scratch` + 128 MiB slack so Vulkan runtime scratch buffers (96 KB..2 MiB) never
++                // fail with VK_ERROR_OUT_OF_DEVICE_MEMORY on request #1 when `--vram-margin` is omitted on WDDM.
++                None => free1.saturating_sub(vram_margin + lazy_scratch(c, pf.as_ref().map_or(0, |p| p.chunk)) + (128 << 20)).saturating_sub(after_pools(&*gpu, m)),
+             };
+             Some(ExpertCache::new(m, &*gpu, budget, vram_margin, range.start..range.end + (mtp && c.eagle3.is_none()) as usize)?)
+         } else { None };

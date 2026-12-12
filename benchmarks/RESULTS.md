@@ -1,0 +1,75 @@
+# Complete Tuning Progression & Benchmark Ledger
+
+All measurements were taken on **2026-12-11** on the same machine:
+- **GPU:** AMD Radeon RX 6750 XT (`gfx1031`, 12,272 MiB VRAM, 432 GB/s, PCIe Gen4 x16, Adrenalin `26.11.2`)
+- **CPU / RAM:** AMD Ryzen 7 5700X (8C/16T Zen 3, AVX2/FMA/BMI2) / 32 GB DDR4-3200
+- **Model:** `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF` `IQ3_XXS` (`14.47 GiB`) + `unsloth` `UD-IQ4_XS` PLE shard 2 (`10.73 GiB`)
+- **Context:** `--ctx 131072` (128K) across every row below unless explicitly noted.
+
+---
+
+## Phase 1 — Cross-Engine Baselines at 128K
+
+| Run | Engine / Backend | Key Flags | Unseen `code_lru` | Unseen `code_json` | Unseen `prose_raft` | NIAH (Depth / Result / pp / tg) |
+|---|---|---|---:|---:|---:|---|
+| 1.1 | `llama.cpp b13019` ROCm *(prior baseline)* | `ncmoe 30`, `q4_0`, `mtp 3` | 39–45 | 39–45 | — | 119K PASS (444 pp / 29 tg) |
+| 1.2 | `ik_llama.cpp 528fc2a` WSL2 ROCm | `-cmoe --moe-cache-mib 6500 classlru -dple -rtr` | 8.7 | — | — | — |
+| 1.3 | `ik_llama.cpp 528fc2a` WSL2 ROCm | `-ncmoe 28 --moe-cache-mib 1000 classlru -dple -rtr suffix+mtp3` | 16.4 | — | 12.6 | — |
+| 1.4 | `llama.cpp b13171` ROCm + TheRock 10.2 | `ncmoe 30`, `moe-cache 1000`, `q4_0`, `mtp 3` | 47.7 | 46.0 | 34.0 | 8.8K **PASS** (780.6 pp / 32.6 tg) |
+| 1.5 | `llama.cpp b13171` ROCm + TheRock 10.2 | `ncmoe 28`, `moe-cache 1000`, `q4_0`, `mtp 3 + ngram-simple` | 49.5 | 48.4 | 36.2 | — |
+| 1.6 | `RustingStrata main` HIP (ROCm 7.2) | `m2400`, `q4`, `mtp 3` (dot2 fallback) | 45.3 | — | 39.9 | — |
+| 1.7 | `RustingStrata main` HIP (ROCm 10.2) | `m512`, `q2`, `mtp 4`, `suffix` (`hipblasGemmEx`) | 50.2 *(57.5 peak)* | — | 43.0 | — |
+| 1.8 | `PolyStrata v0.2.20-poly.13` HIP-RDNA2 | DFlash2 (`model.safetensors`, `2.34 ms/rd`) + BasinKV | 43.3 | — | 42.5 | — |
+| 1.9 | `PolyStrata v0.2.20-poly.13` HIP-RDNA2 | MTP + `--cold-lut` + `--defer-rank 4` + BasinKV (122 MiB KV) | 53.8 | 53.8 | 41.5 | 6K **PASS** (784.3 pp / 41.3 tg) |
+
+---
+
+## Phase 2 — Discovering the RDNA2 Vulkan Path (`RustingStrata main` `ca1ec6f`)
+
+| Run | Key Changes | GPU Experts | Unseen `code_lru` | Unseen `code_json` | Unseen `prose_raft` | Warm Code / NIAH Notes |
+|---|---|---|---:|---:|---:|---|
+| 2.1 | Vulkan + `NO_COOP=1` + `KV_HOST=all` (default `DP4=1`), `q4`, `mtp 4`, `suffix` | ~7,185 | 74.2 *(pass1)* | — | 56.1 | 86.4 warm code |
+| 2.2 | Same as 2.1 with `mtp 5` (`DP4=1`) | ~7,185 | — | — | 54.6 | 92.9 warm code (101.7 peak) |
+| 2.3 | **`STRATA_VK_DP4=0`** (`q4`, `mtp 4`, `suffix`, NO `NO_TQ`) | ~7,185 | **92.3** | 69.8 | 52.7 | **110.3 warm code**; 6K NIAH PASS (601.6 pp / 46.6 tg); **47.8K NIAH PASS** (430.7 pp / **46.7 tg** — zero decode drop!) |
+| 2.4 | Pure MTP (`q4`, `mtp 4`, NO `suffix`, `DP4=0`) | ~7,185 | 85.5 | 71.9 | 46.5 | Confirms `suffix` adds +7–13% over MTP alone |
+| 2.5 | DFlash2 (`STRATA_DFLASH_BLOCK=4`, `DP4=0`) | ~6,500 | 46.4 | — | 33.5 | 28–40% acceptance; ruled out DFlash2 on 12 GB |
+| 2.6 | **`+ NO_TQ=1 + PRIORITY=high + NO_PAGEOUT=1`** (`q4`, `mtp 3`, `suffix`, `t10`) | ~7,185 | 81.5 *(90.3 steady)* | 79.7 | 61.5 | Large prose & 6K jump (`46.6 -> 58.4` @ 6K) |
+| 2.7 | Same as 2.6 with `--kv q2 --mtp 3 --threads 8` (100% lossless routing) | ~7,185 | **93.9** | 79.2 | **65.5** | Later NIAH caught minor `q2` typo (`LS7-trees`) -> returned to `q4` |
+| 2.8 | Same as 2.6 with `--kv q4 --mtp 4 --tail-skip 7 --threads 8` | ~7,185 | **93.9** | **92.9** | **65.0** *(69.2 steady)* | Huge jump on `code_json` |
+
+---
+
+## Phase 3 — Unlocking Extra GPU Experts, `suffix,ngram-simple`, `--fast-cpu`, and `--mtp 5`
+
+Base env for all Phase 3 runs: `STRATA_VK_NO_COOP=1`, `STRATA_KV_HOST=all`, `STRATA_VK_DP4=0`, `STRATA_VK_NO_TQ=1`, `STRATA_VK_PRIORITY=high`, `STRATA_NO_PAGEOUT=1`.
+
+| Run | Config Delta | GPU Experts | Hit % | `code_lru` | `code_json` | `prose_raft` | 8.8K NIAH (pp / tg) | Key Lesson |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| 3.1 | Default `--chunk 4096`, `q4`, `mtp 4`, `suffix` | 6,458 | 90–96% | 59.5 | 53.3 | 50.2 | — | Default `chunk 4096` eats **1,142 MiB** VRAM! Also hit cold 96 KB OOM. |
+| 3.2 | Same + `MOE_PREFETCH=1` + `--fast-cpu` | 6,455 | 94–96% | 71.5 | 70.7 | 47.9 | — | `+20–33%` on code at identical expert count! |
+| 3.3 | `--chunk dynamic` + `MOE_PREFETCH=1` + `--fast-cpu`, `suffix` | 6,155 | 93–96% | 75.5 | 74.9 | 59.0 | 743 pp / — | `--chunk dynamic` holds 1,984 MiB outside arena for up-to-16K chunks -> fewer experts. |
+| 3.4 | Same as 3.3 + **`--spec-type suffix,ngram-simple`** | 6,155 | 93–96% | **85.0** | **82.3** | **64.0** | — | **`suffix,ngram-simple` gave +10–13% pure lossless speedup across all prompts!** |
+| 3.5 | `--chunk 1024`, `q4`, `mtp 4`, `suffix,ngram-simple` (no prefetch/fcpu) | 7,185 | 93–97% | 80.8 | 83.1 | 60.7 | **PASS** (609.9 pp / 56.6 tg) | `chunk 1024` cuts prefill buffer `1,142 -> 346 MiB` (+727 experts). |
+| 3.6 | `--chunk 512`, `q4`, `mtp 4`, `suffix,ngram-simple` | 7,308 | 96–98% | 88.8 | 75.7 | 67.2 | 430.1 pp / 58.6 tg | `chunk 512` cuts prefill buffer to `214 MiB` (+123 more experts). |
+| 3.7 | `chunk 512` + `HA_NO_STAGE=1` + `MOE_PREFETCH=1` | **7,365** | 96–97% | 89.5 | 76.7 | 69.1 | **PASS** (411.3 pp / 57.8 tg) | `HA_NO_STAGE=1` frees 144 MiB staging (+57 experts). |
+| 3.8 | Same as 3.7 + **`--mtp 5`** | 7,316 | 97–98% | **94.6** | 80.7 | **75.6** | — | `--mtp 5` boosted prose to **75.6 tok/s**! |
+| 3.9 | Same as 3.7 (`--mtp 4`) + **`--fast-cpu`** | **7,365** | 96–98% | **96.4** | **94.3** | **71.8** | **PASS** (411.0 pp / **65.8 tg**) | `--fast-cpu` boosted `code_json` +23% and 8.8K NIAH decode to 65.8 tok/s with clean `q4` text. |
+| 3.10 | `chunk 512` + `HA_NO_STAGE=1` + `MOE_PREFETCH=1` + `--mtp 5` + `--fast-cpu` (`t8`) | 7,316 | 93–98% | 76.0* | **97.5** | 69.0 | **PASS** (411.6 pp / 60.4 tg) | *Hit cold 2 MiB OOM on warmup -> led directly to the `lazy_scratch + 128 MiB` patch! |
+| 3.11 | Same as 3.10 with `--mtp 6` | 7,308 | 96–98% | 86.6 | 80.7 | 71.4 | — | `--mtp 6` lowers acceptance (52–62%) and slows vs `--mtp 5`. |
+| 3.12 | Same as 3.10 with `--threads 12` | 7,316 | 93–98% | 88.8 | 93.6 | 69.6 | — | Warmup Fibonacci hit **131.1 tok/s**; overall `--threads 8` (1 per Zen 3 physical core) matched or beat 12. |
+| 3.13 | `chunk 256` + `mtp 5` + `--fast-cpu` | ~7,420 | 97–98% | 89.8 | 95.9 | 71.6 | **PASS** (271.0 pp / 65.2 tg) | Prefill drops too far (271 pp @ 8.8K) for marginal decode gain. |
+| 3.14 | `chunk 1024` + `HA_NO_STAGE=1` + `mtp 5` + `--fast-cpu` (full 8/8) | 7,193 | 96–98% | **94.1** | **94.8** | **74.2** | **PASS** (**570.6 pp** / 62.3 tg) | Great balance of fast prefill + 94–95 tok/s full-routing decode. |
+| 3.15 | `chunk 512` + `HA_NO_STAGE=1` + `mtp 5` + `--fast-cpu` + `--tail-skip 7` | 7,316 | 96–98% | 93.8 | **100.1** | **75.7** | **PASS** (411.2 pp / 64.4 tg) | First unseen 100+ tok/s break! |
+
+---
+
+## Phase 4 — Final Verification with WDDM Headroom Patch + True **113,907-Token** NIAH
+
+After applying [`patches/rustingstrata-wddm-vram-headroom.patch`](../patches/rustingstrata-wddm-vram-headroom.patch) (`lazy_scratch + 128 MiB`) and rebuilding with `-C target-cpu=native`:
+
+| Finalist | OOMs | GPU Experts | Unseen `code_lru` | Unseen `code_json` | Warm `code_warm` | Unseen `prose_raft` | **113,907-tok NIAH** | Thinking / Tools / Anthropic |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| **A (`strict-lossless`)**: `chunk 1024`, KV staging ON, full 8/8 | **0 / 9** | 6,980 | **94.2** | **91.4** | **89.4** | **66.1** | **PASS** (**261.0 pp / 51.1 tg**) | **ALL PASS** (77.0 / 85.9 / 86.7 tok/s) |
+| **B (`max-decode`)**: `chunk 512`, `HA_NO_STAGE=1`, `--tail-skip 7` | **0 / 9** | 7,175 | **95.6** | **105.9** | **97.5** | **72.5** | **PASS** (148.1 pp / **55.4 tg**) | **ALL PASS** (82.4 / 63.3 / 94.5 tok/s) |
+| **C (`balanced` — direct)** `chunk 1024`, KV staging ON, `--tail-skip 7`, Qwen4 sampling | **0 / 6** | 6,980 | **100.2** | **93.8** | **98.3** | **77.3** | *(same prefill path as A: 261 pp)* | `temp=0.6` sampled code: **77.1 tok/s** |
+| **C (`balanced` — live via `llama-swap` `:8080`)** | **0 / 8** | 6,980 | **96.9** | **102.5** | **101.3** | **77.0** | — | Anthropic `/v1/messages`, OpenAI tools, `omp` headless, & `64K` swap: **ALL PASS** |

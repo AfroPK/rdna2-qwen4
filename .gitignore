@@ -1,0 +1,9 @@
+# Local logs, scratch outputs, and downloaded binaries/models
+*.log
+*.err
+*.bak-*
+__pycache__/
+*.pyc
+.venv/
+models/
+target/

@@ -1,0 +1,17 @@
+# Place in ~/.omp/agent/models.yml
+# CRITICAL: RustingStrata serves /v1/chat/completions and /v1/messages (not /v1/responses),
+# so api MUST be `openai-completions` instead of `openai-responses`.
+providers:
+  llama.cpp:
+    baseUrl: http://127.0.0.1:8080/v1
+    auth: none
+    api: openai-completions
+    discovery:
+      type: llama.cpp
+    modelOverrides:
+      qwen4-35b-iq3xxs-local:
+        contextWindow: 131072
+      qwen4-35b-iq3xxs-64k:
+        contextWindow: 65536
+      qwen4-35b-iq3xxs-256k:
+        contextWindow: 262144
