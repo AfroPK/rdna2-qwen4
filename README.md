@@ -16,7 +16,9 @@
 I put this together after testing every December 2026 inference engine I could build on my RX 6750 XT (`gfx1031`). Mainline `llama.cpp` ROCm (`b13171`) and `PolyStrata` HIP topped out around 48–54 tok/s on code at 128K; switching to `RustingStrata` on Vulkan with float GEMM (`STRATA_VK_DP4=0`), host-RAM KV (`STRATA_KV_HOST=all`), `--chunk 512 --mtp 3`, a custom **Vulkan 1.3 GPU `topk_rows.spv` shader** (1 KB D2H instead of 4 MB/step on sampled `temp=0.6` decode!), graded partial-MoE MTP adaptation, DRY anti-loop sampling, and a WDDM VRAM headroom patch pushed **sampled `high`-reasoning coding agents up to 81.7–111.1 tok/s at 10K–24K context** (and **100.1 tok/s sampled / 118.8–124.7 tok/s greedy code**) with a verified **113,907-token** needle pass. Every step below has a verification gate so either a human or a coding agent can reproduce it end to end.
 
 > [!NOTE]
-> Tested on Windows 11 Pro (`26200`) · AMD Adrenalin `26.11.2` (driver `32.0.21045.29003`) · RX 6750 XT 12 GB (`gfx1031`, 432 GB/s, PCIe Gen4 x16) · Ryzen 7 5700X (8C/16T Zen 3) · 32 GB DDR4-3200 · `rustc 1.100.1` · `RustingStrata` `ca1ec6f` + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](patches/rustingstrata-rdna2-topk-and-headroom.patch) + [`patches/topk_rows.spv`](patches/topk_rows.spv). Measured with Windows `dwm.exe` holding ~1.2 GiB VRAM (2 virtual displays); a clean desktop after reboot leaves room for ~700–900 more GPU experts.
+> Tested on Windows 11 Pro (`26200`) · AMD Adrenalin `26.11.2` (driver `32.0.21045.29003`) · RX 6750 XT 12 GB (`gfx1031`, 432 GB/s, PCIe Gen4 x16) · Ryzen 7 5700X (8C/16T Zen 3) · 32 GB DDR4-3200 · `rustc 1.100.1` · `RustingStrata` `ca1ec6f` + **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** (mirrored in [`patches/`](patches/)). Measured with Windows `dwm.exe` holding ~1.2 GiB VRAM (2 virtual displays); a clean desktop after reboot leaves room for ~700–900 more GPU experts.
+>
+> Want just the standalone **model-agnostic `RustingStrata` RDNA2 patch** (Vulkan 1.3 GPU `topk_rows.spv` shader, WDDM headroom fix, technical breakdown, and Windows/Linux apply scripts for any model)? Grab **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)**.
 
 ### Measured speed at 128K context (`--ctx 131072`)
 
@@ -99,7 +101,7 @@ Both `...-00001-of-00002.gguf` (~15.5 GB) and `...-00002-of-00002.gguf` (~11.5 G
 
 ### 2. Build patched `RustingStrata` natively
 
-Checks out verified commit `ca1ec6f` (PR #372 Vulkan `STRATA_KV_HOST=all`), installs our precompiled Vulkan 1.3 GPU [`patches/topk_rows.spv`](patches/topk_rows.spv) shader + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](patches/rustingstrata-rdna2-topk-and-headroom.patch), and compiles with `RUSTFLAGS="-C target-cpu=native"` (~4 min LTO release build; no `glslc` needed):
+Checks out verified commit `ca1ec6f` (PR #372 Vulkan `STRATA_KV_HOST=all`), installs our precompiled Vulkan 1.3 GPU [`patches/topk_rows.spv`](patches/topk_rows.spv) shader + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](patches/rustingstrata-rdna2-topk-and-headroom.patch) (standalone patch repo & deep dive: **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)**), and compiles with `RUSTFLAGS="-C target-cpu=native"` (~4 min LTO release build; no `glslc` needed):
 
 ```powershell
 .\scripts\build-rustingstrata.ps1 -InstallDir C:\Tools\rustingstrata-main
@@ -172,6 +174,7 @@ If you are an autonomous coding agent setting this up on a Windows RDNA2 machine
 
 <p><img src=".github/assets/section-notes.png" alt="06 Notes" width="100%"></p>
 
+- **Standalone patch repo (for any RDNA2 model on `RustingStrata`):** **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** — standalone Vulkan 1.3 `topk_rows.comp`/`.spv` shader, unified patch, Windows/Linux build scripts, GPU bit-exactness test, and technical deep dive.
 - **16 GB RDNA2 (RX 6800 / 6800 XT / 6900 XT / 6950 XT):** Use the same config — `RustingStrata` automatically scales up to ~9,800–10,496 / 10,496 GPU experts, clearing 100–120+ tok/s even with `-Profile strict-lossless`.
 - **8 GB RDNA2 (RX 6600 / 6600 XT / 6650 XT):** Use `--chunk 512` with `STRATA_KV_HOST=all` and a smaller quant (`ISTA IQ2_S` 12.47 GiB or `Unsloth UD-IQ2_XXS` 11.06 GiB) so more experts stay in VRAM.
 - **Desktop VRAM:** Virtual display adapters (e.g. Parsec) and heavy browser tabs shrink free VRAM on Windows. Rebooting to a clean desktop (~350 MiB `dwm.exe`) automatically adds ~750 GPU experts without changing any flags.
