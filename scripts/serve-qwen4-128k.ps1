@@ -3,14 +3,16 @@
   Starts Qwen4-35B-A3B on AMD RDNA2 (Vulkan) with tuned 128K settings reaching 96-105+ tok/s.
 
 .PARAMETER Profile
-  balanced        : (Default) chunk 1024 + KV prefill staging + tail-skip 7.
-                    Measured RX 6750 XT @ 128K: 96.9-102.5 tok/s unseen code, 77.0 tok/s prose,
-                    261 tok/s prefill & 51-55 tok/s decode at 114K context (NIAH PASS).
-  strict-lossless : chunk 1024 + KV prefill staging + full 8/8 expert routing (no tail-skip).
+  balanced        : (Default) chunk 512 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + think-temp 0 + presence-penalty 0.5.
+                    Measured RX 6750 XT @ 128K: 69.4-73.8 tok/s @ 14K high thinking (up from 40-48 tok/s), 100.3 tok/s live omp high,
+                    98.9-106.2 tok/s short greedy code, 90.6-103.2 tok/s sampled code, 429 tok/s 14K prefill, 7,158 GPU experts.
+  fast-prefill    : chunk 1024 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + think-temp 0 + presence-penalty 0.5.
+                    Measured RX 6750 XT @ 128K: 579 tok/s 14K prefill (261 tok/s @ 114K NIAH PASS), 67.5-73.8 tok/s @ 14K high thinking.
+  strict-lossless : chunk 1024 + mtp 3 + KV prefill staging + full 8/8 expert routing (no tail-skip).
                     Measured RX 6750 XT @ 128K: 91.4-94.2 tok/s unseen code, 66.1 tok/s prose,
                     261 tok/s prefill & 51.1 tok/s decode at 114K context (NIAH PASS).
-  max-decode      : chunk 512 + STRATA_HA_NO_STAGE=1 + tail-skip 7.
-                    Measured RX 6750 XT @ 128K: 95.6-105.9 tok/s unseen code, 72.5-75.7 tok/s prose,
+  max-decode      : chunk 512 + mtp 3 + STRATA_HA_NO_STAGE=1 + tail-skip 7.
+                    Measured RX 6750 XT @ 128K: 95.6-106.2 tok/s unseen code, 72.5-75.7 tok/s prose,
                     148 tok/s prefill & 55.4 tok/s decode at 114K context (NIAH PASS).
 
 .EXAMPLE
@@ -20,7 +22,7 @@
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet("balanced", "strict-lossless", "max-decode")]
+  [ValidateSet("balanced", "fast-prefill", "strict-lossless", "max-decode")]
   [string]$Profile = "balanced",
   [string]$RustingStrataExe = "C:\Tools\rustingstrata-main\target\release\rustingstrata.exe",
   [string]$ModelPath = "C:\models\ISTA-DASLab\Qwen4-35B-A3B-GSQ-RCO-GGUF\Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
@@ -49,11 +51,15 @@ $env:STRATA_MOE_PREFETCH     = "1"    # Prefetch next layer's experts into RDNA2
 $env:STRATA_NO_UPDATE_CHECK  = "1"
 Remove-Item "Env:STRATA_HA_NO_STAGE" -ErrorAction SilentlyContinue
 
-$chunk = 1024
+$chunk = 512
 $tailSkip = 7
 
 switch ($Profile) {
   "balanced" {
+    $chunk = 512
+    $tailSkip = 7
+  }
+  "fast-prefill" {
     $chunk = 1024
     $tailSkip = 7
   }
@@ -78,17 +84,19 @@ $argsList = @(
   "--ctx", "$Ctx",
   "--kv", "q4",
   "--chunk", "$chunk",
-  "--mtp", "5",
+  "--mtp", "3",
   "--spec-type", "suffix,ngram-simple",
   "--fast-cpu",
   "--threads", "$Threads",
   "--cache-ram", "2048",
   "--no-webui",
+  "--reasoning-effort", "high",
   "--temp", "0.6",
+  "--think-temp", "0",
   "--top-k", "20",
   "--top-p", "0.95",
   "--min-p", "0.01",
-  "--presence-penalty", "1.5",
+  "--presence-penalty", "0.5",
   "--max-tokens", "32768"
 )
 

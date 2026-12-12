@@ -73,3 +73,27 @@ After applying [`patches/rustingstrata-wddm-vram-headroom.patch`](../patches/rus
 | **B (`max-decode`)**: `chunk 512`, `HA_NO_STAGE=1`, `--tail-skip 7` | **0 / 9** | 7,175 | **95.6** | **105.9** | **97.5** | **72.5** | **PASS** (148.1 pp / **55.4 tg**) | **ALL PASS** (82.4 / 63.3 / 94.5 tok/s) |
 | **C (`balanced` — direct)** `chunk 1024`, KV staging ON, `--tail-skip 7`, Qwen4 sampling | **0 / 6** | 6,980 | **100.2** | **93.8** | **98.3** | **77.3** | *(same prefill path as A: 261 pp)* | `temp=0.6` sampled code: **77.1 tok/s** |
 | **C (`balanced` — live via `llama-swap` `:8080`)** | **0 / 8** | 6,980 | **96.9** | **102.5** | **101.3** | **77.0** | — | Anthropic `/v1/messages`, OpenAI tools, `omp` headless, & `64K` swap: **ALL PASS** |
+
+---
+
+## Phase 5 — Realistic 14K-Prompt Agentic `reasoning_effort: high` Tuning (2026-12-12)
+
+Live agent turns in `omp` (`prompt=12,902 tok`, `tools=12`, `reasoning_effort: high`, sampled `temp=0.6` + `presence=1.5`) averaged **40–48 tok/s** during `<think>` prose. A 3-round A/B sweep at **14,140 prompt tokens** (realistic system prompt + tool guidelines + NEON DRIFT coding task) isolated the exact causes and recovered **+45–54%** decode speed on deep thinking plus **100+ tok/s** on both live `omp` and sampled code:
+
+| Run | Config (`RustingStrata` Vulkan, 128K `q4` host-KV) | GPU Experts | 14K `high` Thinking | 14K Prefill | Short Code (`temp=0` / `0.6`) | Draft Accept | Looped? |
+|---|---|---:|---:|---:|---:|---:|---|
+| 5.1 | Baseline: `chunk 1024`, `mtp 5`, `adapt=1`, `temp=0.6`, `pres=1.5` | 6,980 | 48.0 tok/s *(1K)* | 559.7 | — | 54.6% | No (`max12g=1`) |
+| 5.2 | `STRATA_MTP_ADAPT=0`, `chunk 1024`, `mtp 5`, `temp=0.6`, `pres=1.5` | 6,980 | 40.0 tok/s *(1K)* | 575.8 | — | 33.2% | No (proves `adapt=1` is essential on partial MoE!) |
+| 5.3 | `STRATA_MTP_ADAPT=1`, `chunk 1024`, `mtp 5`, `--think-temp 0` | 6,980 | **71.3 tok/s** *(1K)* | 577.4 | — | 60.9% | No (`max12g=1`) |
+| 5.4 | `STRATA_MTP_ADAPT=1`, `chunk 1024`, **`--mtp 3`**, `--think-temp 0` | 7,033 (+53) | **73.8 tok/s** *(1K)* | 579.1 | — | 66.9% | No (`max12g=1`) |
+| 5.5 | `STRATA_MTP_ADAPT=1`, `chunk 1024`, `mtp 2`, `temp=0.6`, `pres=1.5` (pure sampled) | 7,037 | 55.2 tok/s *(1K)* | 578.9 | 100.1 / — | 58.5% | No |
+| 5.6 | `STRATA_MTP_ADAPT=1`, `chunk 1024`, `mtp 3`, `temp=0.6`, `pres=0.0` (pure sampled) | 7,033 | 65.7 tok/s *(1K)* | 578.7 | 86.2 / — | 65.8% | No |
+| 5.7 | `chunk 1024`, `mtp 3`, `--think-temp 0`, `pres=0.0` *(2,500-tok stress)* | 7,033 | 67.5 tok/s *(2.5K)* | 577.6 | 79.4 / 77.9 | 63.6% | No (`max12g=1`) |
+| 5.8 | `chunk 512`, `mtp 5`, `--think-temp 0`, `pres=0.0` *(2,500-tok stress)* | 7,109 | 62.2 tok/s *(2.5K)* | 428.7 | 90.1 / 83.2 | 54.1% | No (`max12g=1`) |
+| 5.9 | `chunk 512`, `mtp 3`, `temp=0.6`, `pres=0.0` (pure sampled, 2.5K stress) | **7,158** | 64.7 tok/s *(2.5K)* | 429.6 | **106.2** / 91.9 | 63.5% | No (`max12g=1`) |
+| **5.10** | **WINNER (`--chunk 512 --mtp 3 --reasoning-effort high --temp 0.6 --think-temp 0 --presence-penalty 0.5`)** | **7,158 (+178)** | **69.4 tok/s** *(2.5K)* · **71.3 tok/s** *(1.5K live)* | 429.3 | **98.9–105.1 / 82.7–103.2** | **63.2–83.7%** | **No (`max12g=1`)** |
+
+**Live `llama-swap :8080` + harness verification on Run 5.10:**
+- **Live `omp` headless (`defaultThinkingLevel: high`, `prompt=3,126 tok`, `4,036` output tok, `finish=stop`):** **`100.3 tok/s`** (`83.7%` draft accept, `98.2%` expert hit rate).
+- **Short `high`-effort thinking check (`--think-temp 0` vs `0.6`):** `--think-temp 0` finished in **548 tokens @ `112.3 tok/s`** (`max12g=1`) vs `3,710 tokens @ 92.3 tok/s` (`max12g=4`) at `think_temp=0.6` — both faster and 6.8× more concise.
+- **Live Anthropic `/v1/messages` (Claude Code, `['thinking', 'text']`):** **`84.7 tok/s`**.

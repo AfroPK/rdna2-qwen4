@@ -14,19 +14,29 @@
           "enable_thinking": {
             "$var": "thinking.enabled"
           },
+          "reasoning_effort": {
+            "$var": "thinking.effort",
+            "omitWhenOff": true
+          },
           "preserve_thinking": true
-        },
-        "thinkingTokenBudgetField": "thinking_budget"
+        }
       },
       "models": [
         {
           "id": "qwen4-35b-iq3xxs-local",
-          "name": "Qwen4 35B-A3B ISTA IQ3_XXS (local RustingStrata Vulkan, 128K q4, ~97-103 tok/s)",
+          "name": "Qwen4 35B-A3B ISTA IQ3_XXS (local RustingStrata Vulkan, 128K q4, high default, ~69-74 tok/s @ 14K / ~95-106 code)",
           "reasoning": true,
           "input": ["text"],
           "contextWindow": 131072,
           "maxTokens": 32768,
-          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+          "thinkingLevelMap": {
+            "minimal": "low",
+            "low": "low",
+            "medium": "high",
+            "high": "high",
+            "xhigh": "xhigh"
+          }
         }
       ]
     }

@@ -1,5 +1,6 @@
 # Merge into %LOCALAPPDATA%\hermes\config.yaml (Windows) or ~/.config/hermes/config.yaml (Linux)
 agent:
+  reasoning_effort: high
   reasoning_overrides:
     qwen4-35b-iq3xxs-local: high
 

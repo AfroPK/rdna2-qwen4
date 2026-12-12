@@ -22,13 +22,14 @@ I put this together after testing every December 2026 inference engine I could b
 
 All runs use zero-repetition **unseen** prompts after an unrelated warmup ([`benchmarks/verify_128k.py`](benchmarks/verify_128k.py) · [`benchmarks/bench_fresh.py`](benchmarks/bench_fresh.py)).
 
-| Profile (`RustingStrata` Vulkan) | Unseen `code_lru` | Unseen `code_json` | Warm `code_warm` | Unseen `prose_raft` | 113,907-tok NIAH | 114K Prefill | Cold Load |
+| Profile (`RustingStrata` Vulkan) | 14K `high` Thinking | Live `omp` (`high`) | Unseen Code (`temp=0` / `0.6`) | Unseen `prose_raft` | 113,907-tok NIAH | 14K / 114K Prefill | Cold Load |
 |---|---:|---:|---:|---:|---|---:|---:|
-| **`balanced`** (default via `llama-swap`: `chunk 1024`, KV staging ON, `--tail-skip 7`) | **96.9–100.2 tok/s** | **93.8–102.5 tok/s** | **98.3–101.3 tok/s** | **77.0–77.3 tok/s** | **PASS** (51–55 tok/s) | **261.0 tok/s** | **7 s** |
-| **`max-decode`** (`chunk 512`, `STRATA_HA_NO_STAGE=1`, `--tail-skip 7`) | **95.6 tok/s** | **105.9 tok/s** | **97.5 tok/s** | **72.5–75.7 tok/s** | **PASS** (55.4 tok/s) | 148.1 tok/s | **7 s** |
-| **`strict-lossless`** (`chunk 1024`, KV staging ON, full 8/8 routing) | **94.2 tok/s** | **91.4 tok/s** | **89.4 tok/s** | **66.1 tok/s** | **PASS** (51.1 tok/s) | **261.0 tok/s** | **7 s** |
+| **`balanced`** *(default via `llama-swap`: `chunk 512`, `--mtp 3`, `--think-temp 0`, `--presence-penalty 0.5`, `--tail-skip 7`)* | **69.4–73.8 tok/s** | **100.3 tok/s** *(4,036 tok)* | **98.9–106.2 / 90.6–103.2 tok/s** | **72.5–77.0 tok/s** | **PASS** (51–55 tok/s) | **429 / 148–261 tok/s** | **7 s** |
+| **`fast-prefill`** (`chunk 1024`, `--mtp 3`, KV staging ON, `--think-temp 0`, `--tail-skip 7`) | **67.5–73.8 tok/s** | — | **96.9–102.5 / 77.9 tok/s** | **77.0–77.3 tok/s** | **PASS** (51–55 tok/s) | **579 / 261.0 tok/s** | **7 s** |
+| **`max-decode`** (`chunk 512`, `STRATA_HA_NO_STAGE=1`, `--tail-skip 7`) | — | — | **95.6–105.9 tok/s** | **72.5–75.7 tok/s** | **PASS** (55.4 tok/s) | 411 / 148.1 tok/s | **7 s** |
+| **`strict-lossless`** (`chunk 1024`, KV staging ON, full 8/8 routing) | — | — | **91.4–94.2 tok/s** | **66.1 tok/s** | **PASS** (51.1 tok/s) | **579 / 261.0 tok/s** | **7 s** |
 
-Warm repeated code prompts peak at **110.3–131.1 tok/s**. All three profiles pass thinking (`low`/`high`/`xhigh`/`off`), OpenAI tool calling (`/v1/chat/completions`), and Anthropic Messages (`/v1/messages`) at **77–95 tok/s** with zero OOMs.
+Short `high`-effort thinking turns peak at **112.3 tok/s** (`548 tok`, zero repetition), warm repeated code peaks at **110.3–131.1 tok/s**, and Anthropic `/v1/messages` with thinking runs at **84.7–94.5 tok/s** with zero OOMs.
 
 ### Engine comparison on the same card (128K · `ISTA GSQ-RCO IQ3_XXS`)
 
@@ -51,9 +52,10 @@ Each setting below was isolated with A/B runs on the RX 6750 XT ([`benchmarks/RE
 |---|---|---|---|
 | ⚡ | **`STRATA_VK_DP4=0`** | **+28% decode** (warm `86.4 -> 110.3`, prose `56 -> 65.5`) | AMD's Windows Vulkan driver advertises `VK_KHR_shader_integer_dot_product`, making `RustingStrata` default to int8 DP4a GEMM. On `gfx1031`, FP16/float GEMM is much faster. |
 | 🧠 | **`STRATA_KV_HOST=all`** | **+650 GPU experts** · flat 6K->48K decode (`46.6 -> 46.7`) | Added in `RustingStrata` PR #372. Moves Qwen4's 720 MiB 128K `q4` KV to host GTT RAM. Qwen4 only has 10 sparse QSA attention layers (2 KV heads, top-512), so PCIe 4.0 x16 reads cost almost nothing. |
-| 📦 | **`--chunk 1024`** (vs default `4096`) | **+727 GPU experts** (`6,458 -> 7,185`) · **261 tok/s** 114K pp | Default `--chunk 4096` holds **1,142 MiB** of static prefill scratch in VRAM. `--chunk 1024` cuts that to **346 MiB** without choking long prefill (`--chunk 512` + `STRATA_HA_NO_STAGE=1` hits **105.9 tok/s** decode, but 114K prefill drops to 148 tok/s). |
+| 📦 | **`--chunk 512` + `--mtp 3`** (vs `--chunk 4096` / `--mtp 5`) | **+700–880 GPU experts** (`7,158 / 10,496`) · **+50% faster 14K thinking** | Default `--chunk 4096` holds **1,142 MiB** of prefill scratch; `--chunk 512` cuts that to **214 MiB** (+125 more experts than `chunk 1024`), and `--mtp 3` frees +53 more experts while avoiding excess CPU expert misses on partially-resident MoE verify passes. Keep default `STRATA_MTP_ADAPT=1` (`=0` slows 14K thinking from `71 -> 45 tok/s`). |
 | 🎯 | **`STRATA_VK_NO_COOP=1` · `NO_TQ=1` · `PRIORITY=high` · `NO_PAGEOUT=1` · `MOE_PREFETCH=1`** | **+15–25%** on prose and 6K depth | Skips slower cooperative-matrix and async transfer-queue sync on Windows AMD Vulkan, stops OS working-set trimming, and prefetches next-layer MoE weights into RDNA2's **96 MB Infinity Cache**. |
-| 🚀 | **`--mtp 5 --spec-type suffix,ngram-simple`** | **+10–13% lossless** over `suffix` alone · **~2× faster** than DFlash2 | Uses Qwen4's embedded MTP head (`blk.40`, zero extra draft VRAM) cascaded with suffix-tree + n-gram lookup (`61–75%` acceptance). |
+| 🧭 | **`--reasoning-effort high --think-temp 0 --temp 0.6 --presence-penalty 0.5`** | **48.0 -> 69.4–73.8 tok/s** @ 14K `high` thinking · **112.3 tok/s** short `high` | At `temp > 0`, `RustingStrata` Vulkan copies full 248K f32 logits over PCIe per verify row and runs CPU penalty scans, while `presence=1.5` fights MTP draft acceptance. `--think-temp 0` uses GPU `argmax_rows` (24 B D2H!) inside `<think>` (faster AND 6.8× less rambling with zero loops), then switches back to sampled `temp=0.6` (`presence=0.5`) after `</think>`! |
+| 🚀 | **`--mtp 3 --spec-type suffix,ngram-simple`** | **66–84% acceptance** · **~2× faster** than DFlash2 | Uses Qwen4's embedded MTP head (`blk.40`, zero extra draft VRAM) cascaded with suffix-tree + n-gram lookup. On 12 GB partial-offload MoE, `--mtp 3` beats `--mtp 5` on both 14K thinking (`69.4` vs `62.2 tok/s`) and code (`99–106` vs `90 tok/s`). |
 | 🔧 | **`--fast-cpu` + `--tail-skip 7`** | `--fast-cpu`: **+8–23%** code · `--tail-skip 7`: **+6–11%** (`91.4 -> 102.5`) | `--fast-cpu` runs Q8_K AVX2 SIMD on Zen 3 for the 2–4% CPU expert misses. `--tail-skip 7` drops only the lowest-weight 8th expert if it misses VRAM (<0.4% routed weight; passes 114K NIAH, tools, thinking). Drop `--tail-skip 7` for strict 8/8 routing (`strict-lossless`). |
 | 🛡️ | **[`rustingstrata-wddm-vram-headroom.patch`](patches/rustingstrata-wddm-vram-headroom.patch)** | **0 / N cold OOMs** across startup and 114K prompts | On Windows WDDM, `--vram-margin` breaks under `VK_EXT_memory_budget` when `dwm.exe` holds reclaimable VRAM, while omitting it skipped subtracting `lazy_scratch`, leaving 0 MiB for the first 96 KB–2 MiB runtime alloc. Always reserving `lazy_scratch + 128 MiB` prevents OOMs while auto-scaling experts to free VRAM. |
 
@@ -100,9 +102,10 @@ C:\Tools\rustingstrata-main\target\release\rustingstrata.exe --version
 ### 3. Start the 128K server
 
 ```powershell
-.\scripts\serve-qwen4-128k.ps1                           # balanced (default): ~97-103 tok/s, 261 pp @ 114K
-.\scripts\serve-qwen4-128k.ps1 -Profile strict-lossless  # full 8/8 routing:   ~91-94 tok/s, 261 pp @ 114K
-.\scripts\serve-qwen4-128k.ps1 -Profile max-decode       # chunk 512 NO_STAGE: ~96-106 tok/s, 148 pp @ 114K
+.\scripts\serve-qwen4-128k.ps1                           # balanced (default): ~69-74 @ 14K high, ~99-106 code, 429 pp @ 14K
+.\scripts\serve-qwen4-128k.ps1 -Profile fast-prefill     # chunk 1024:         579 pp @ 14K, 261 pp @ 114K
+.\scripts\serve-qwen4-128k.ps1 -Profile strict-lossless  # full 8/8 routing:   ~91-94 code, 261 pp @ 114K
+.\scripts\serve-qwen4-128k.ps1 -Profile max-decode       # chunk 512 NO_STAGE: ~96-106 code, 148 pp @ 114K
 ```
 
 **Verify:** Startup takes ~7 s and prints `~7000+ of 10496 experts on the GPU`; `curl -s http://127.0.0.1:8080/health` returns HTTP `200`.
@@ -124,11 +127,11 @@ All five coding harnesses route through a single local `llama-swap` endpoint on 
 | Target | Template | Key Compatibility Details |
 |---|---|---|
 | **`llama-swap`** | [`configs/llama-swap.yaml`](configs/llama-swap.yaml) | Uses native `env:` list + `checkEndpoint: /health` for the single tuned 128K entry (`qwen4-35b-iq3xxs-local`). |
-| **Pi** | [`configs/harnesses/pi-models.json`](configs/harnesses/pi-models.json) | Set `"contextWindow": 131072` and **`"thinkingTokenBudgetField": "thinking_budget"`** (`llama.cpp` uses `thinking_budget_tokens`; `RustingStrata` reads `thinking_budget`). |
-| **opencode** | [`configs/harnesses/opencode.jsonc`](configs/harnesses/opencode.jsonc) | Set `"limit": { "context": 131072, "output": 32768 }` under `provider.llamaswap.models`. |
-| **Hermes** | [`configs/harnesses/hermes-config.yaml`](configs/harnesses/hermes-config.yaml) | Set `context_length: 131072` under `providers.llamaswap.models`. |
-| **omp** (`oh-my-pi`) | [`configs/harnesses/omp-models.yml`](configs/harnesses/omp-models.yml) | **Required:** switch `api: openai-responses` -> **`api: openai-completions`**. `RustingStrata` serves `/v1/chat/completions` and `/v1/messages`, not `/v1/responses`. |
-| **Claude Code** | [`configs/harnesses/claude-qwen4.cmd`](configs/harnesses/claude-qwen4.cmd) | Sets `ANTHROPIC_BASE_URL=http://127.0.0.1:8080` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072` against `RustingStrata`'s native `/v1/messages` translator. |
+| **Pi** | [`configs/harnesses/pi-models.json`](configs/harnesses/pi-models.json) | Set `"contextWindow": 131072`, `"reasoning_effort": { "$var": "thinking.effort", "omitWhenOff": true }` + `thinkingLevelMap` (`high` default in `settings.json`). |
+| **opencode** | [`configs/harnesses/opencode.jsonc`](configs/harnesses/opencode.jsonc) | Set `"limit": { "context": 131072, "output": 32768 }` and `"options": { "reasoning_effort": "high" }` under `provider.llamaswap.models`. |
+| **Hermes** | [`configs/harnesses/hermes-config.yaml`](configs/harnesses/hermes-config.yaml) | Set `context_length: 131072` under `providers.llamaswap.models` and `agent.reasoning_effort: high` + `reasoning_overrides`. |
+| **omp** (`oh-my-pi`) | [`configs/harnesses/omp-models.yml`](configs/harnesses/omp-models.yml) | **Required:** switch `api: openai-responses` -> **`api: openai-completions`** (`RustingStrata` serves `/v1/chat/completions` and `/v1/messages`, not `/v1/responses`) and set `defaultThinkingLevel: high` in `config.yml`. |
+| **Claude Code** | [`configs/harnesses/claude-qwen4.cmd`](configs/harnesses/claude-qwen4.cmd) | Sets `ANTHROPIC_BASE_URL=http://127.0.0.1:8080`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072`, and `CLAUDE_CODE_EFFORT_LEVEL=high` against `RustingStrata`'s native `/v1/messages` translator. |
 
 <p><img src=".github/assets/section-agent-checklist.png" alt="05 Agent checklist" width="100%"></p>
 
@@ -147,7 +150,8 @@ If you are an autonomous coding agent setting this up on a Windows RDNA2 machine
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Decode stuck at ~55–60 tok/s | Default `--chunk 4096` eating 1,142 MiB VRAM, or `STRATA_VK_DP4=0` unset | Pass `--chunk 1024` and verify `STRATA_VK_DP4=0` is in the server's environment |
+| Agentic `high` thinking stuck at ~40–48 tok/s at 13K+ context | Sampled `<think>` (`temp=0.6`, `presence=1.5`) copies 6 MB/step logits over PCIe + clashes with MTP, and `--mtp 5` triggers extra CPU misses | Pass **`--chunk 512 --mtp 3 --reasoning-effort high --think-temp 0 --presence-penalty 0.5`** (keeps default `STRATA_MTP_ADAPT=1`) -> jumps to **69–74 tok/s** @ 14K and **100+ tok/s** live `omp` |
+| Decode stuck at ~55–60 tok/s | Default `--chunk 4096` eating 1,142 MiB VRAM, or `STRATA_VK_DP4=0` unset | Pass `--chunk 512` (or `1024`) and verify `STRATA_VK_DP4=0` is in the server's environment |
 | `allocate 98304` or `2097152 bytes: A device memory allocation has failed` on request 1 | Unpatched `RustingStrata` filling VRAM to 0 MiB free on WDDM | Apply [`patches/rustingstrata-wddm-vram-headroom.patch`](patches/rustingstrata-wddm-vram-headroom.patch) and rebuild |
 | `out of memory: ... would cut into the N MiB --vram-margin` | Passing `--vram-margin` turns on strict `VK_EXT_memory_budget` floor checks against `dwm.exe` | Omit `--vram-margin` and rely on the headroom patch instead |
 | `omp` returns 404 or fails against `llama-swap` | `~/.omp/agent/models.yml` still uses `api: openai-responses` | Switch `api:` to `openai-completions` and restart `omp` |

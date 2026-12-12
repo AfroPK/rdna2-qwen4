@@ -9,16 +9,17 @@ globalTTL: 0
 
 macros:
   "rustingstrata": C:\Tools\rustingstrata-main\target\release\rustingstrata.exe serve --addr 127.0.0.1:${PORT} --gpu --backend vulkan --no-webui
-  # Remove `--tail-skip 7` for strict 8/8 full expert routing (~91-94 tok/s instead of ~97-103 tok/s).
-  # Change `--chunk 1024` to `--chunk 512` (+ add STRATA_HA_NO_STAGE=1) for peak decode (~106 tok/s, slower 114K prefill).
+  # Tuned 128K high-reasoning profile (2026-12-12): --chunk 512 --mtp 3 --reasoning-effort high --think-temp 0 --presence-penalty 0.5.
+  # Fits 7,158/10,496 GPU experts (+178 more in VRAM vs chunk 1024 + mtp 5) and keeps default STRATA_MTP_ADAPT=1.
+  # Remove `--tail-skip 7` for strict 8/8 full expert routing. Use `--chunk 1024` if you prioritize 114K cold prefill speed.
   "qwen4-rs-args": >-
     --model C:\models\ISTA-DASLab\Qwen4-35B-A3B-GSQ-RCO-GGUF\Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf
     --ple C:\models\unsloth\Qwen4-35B-A3B-GGUF\Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf
-    --kv q4 --chunk 1024 --mtp 5 --spec-type suffix,ngram-simple --fast-cpu --tail-skip 7 --threads 8
-    --cache-ram 2048 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0.01 --presence-penalty 1.5 --max-tokens 32768
+    --kv q4 --chunk 512 --mtp 3 --spec-type suffix,ngram-simple --fast-cpu --tail-skip 7 --threads 8
+    --cache-ram 2048 --reasoning-effort high --temp 0.6 --think-temp 0 --top-k 20 --top-p 0.95 --min-p 0.01 --presence-penalty 0.5 --max-tokens 32768
 
 models:
-  # Tuned 128K profile: 96.9-102.5 tok/s unseen code, 77.0 tok/s prose, 113,907-tok NIAH PASS (261 pp / 51-55 tg), 7s load
+  # Tuned 128K high-reasoning profile: 69.4-73.8 tok/s @ 14K high thinking, 100.3 tok/s live omp, 104.8-106.2 tok/s code, 7s load
   "qwen4-35b-iq3xxs-local":
     aliases: ["qwen4-35b-iq3xxs-128k"]
     env:
