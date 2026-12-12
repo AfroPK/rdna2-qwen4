@@ -123,7 +123,7 @@ All five coding harnesses route through a single local `llama-swap` endpoint on 
 
 | Target | Template | Key Compatibility Details |
 |---|---|---|
-| **`llama-swap`** | [`configs/llama-swap.yaml`](configs/llama-swap.yaml) | Uses native `env:` list + `checkEndpoint: /health` for `128K` default (`qwen4-35b-iq3xxs-local`), `64K`, and `256K` entries. |
+| **`llama-swap`** | [`configs/llama-swap.yaml`](configs/llama-swap.yaml) | Uses native `env:` list + `checkEndpoint: /health` for the single tuned 128K entry (`qwen4-35b-iq3xxs-local`). |
 | **Pi** | [`configs/harnesses/pi-models.json`](configs/harnesses/pi-models.json) | Set `"contextWindow": 131072` and **`"thinkingTokenBudgetField": "thinking_budget"`** (`llama.cpp` uses `thinking_budget_tokens`; `RustingStrata` reads `thinking_budget`). |
 | **opencode** | [`configs/harnesses/opencode.jsonc`](configs/harnesses/opencode.jsonc) | Set `"limit": { "context": 131072, "output": 32768 }` under `provider.llamaswap.models`. |
 | **Hermes** | [`configs/harnesses/hermes-config.yaml`](configs/harnesses/hermes-config.yaml) | Set `context_length: 131072` under `providers.llamaswap.models`. |

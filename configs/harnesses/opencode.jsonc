@@ -21,18 +21,6 @@
             "xhigh": { "reasoningEffort": "xhigh" },
             "medium": { "disabled": true }
           }
-        },
-        "qwen4-35b-iq3xxs-64k": {
-          "name": "Qwen4 35B-A3B ISTA IQ3_XXS (local RustingStrata Vulkan, 64K)",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": { "context": 65536, "output": 32768 },
-          "variants": {
-            "low": { "reasoningEffort": "low" },
-            "high": { "reasoningEffort": "high" },
-            "xhigh": { "reasoningEffort": "xhigh" },
-            "medium": { "disabled": true }
-          }
         }
       }
     }
@@ -42,11 +30,6 @@
       "mode": "primary",
       "description": "Local Qwen4 35B-A3B on RDNA2 Vulkan (128K, ~97-103 tok/s; effort low/high/xhigh)",
       "model": "llamaswap/qwen4-35b-iq3xxs-local"
-    },
-    "qwen4-64k": {
-      "mode": "primary",
-      "description": "Local Qwen4 35B-A3B on RDNA2 Vulkan (64K; effort low/high/xhigh)",
-      "model": "llamaswap/qwen4-35b-iq3xxs-64k"
     }
   }
 }

@@ -18,7 +18,7 @@ macros:
     --cache-ram 2048 --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0.01 --presence-penalty 1.5 --max-tokens 32768
 
 models:
-  # Default 128K profile: 96.9-102.5 tok/s unseen code, 77.0 tok/s prose, 113,907-tok NIAH PASS (261 pp / 51-55 tg), 7s load
+  # Tuned 128K profile: 96.9-102.5 tok/s unseen code, 77.0 tok/s prose, 113,907-tok NIAH PASS (261 pp / 51-55 tg), 7s load
   "qwen4-35b-iq3xxs-local":
     aliases: ["qwen4-35b-iq3xxs-128k"]
     env:
@@ -32,34 +32,4 @@ models:
       - "STRATA_NO_UPDATE_CHECK=1"
     cmd: >-
       ${rustingstrata} --alias qwen4-35b-iq3xxs-local --ctx 131072 ${qwen4-rs-args}
-    checkEndpoint: /health
-
-  # 64K profile: smaller KV prefill staging buffer leaves ~72 MiB more VRAM for ~65 extra resident GPU experts
-  "qwen4-35b-iq3xxs-64k":
-    env:
-      - "STRATA_VK_NO_COOP=1"
-      - "STRATA_KV_HOST=all"
-      - "STRATA_VK_DP4=0"
-      - "STRATA_VK_NO_TQ=1"
-      - "STRATA_VK_PRIORITY=high"
-      - "STRATA_NO_PAGEOUT=1"
-      - "STRATA_MOE_PREFETCH=1"
-      - "STRATA_NO_UPDATE_CHECK=1"
-    cmd: >-
-      ${rustingstrata} --alias qwen4-35b-iq3xxs-64k --ctx 65536 ${qwen4-rs-args}
-    checkEndpoint: /health
-
-  # 256K profile: host-RAM q4 KV (1.44 GB) keeps GPU expert residency high even at 256K context
-  "qwen4-35b-iq3xxs-256k":
-    env:
-      - "STRATA_VK_NO_COOP=1"
-      - "STRATA_KV_HOST=all"
-      - "STRATA_VK_DP4=0"
-      - "STRATA_VK_NO_TQ=1"
-      - "STRATA_VK_PRIORITY=high"
-      - "STRATA_NO_PAGEOUT=1"
-      - "STRATA_MOE_PREFETCH=1"
-      - "STRATA_NO_UPDATE_CHECK=1"
-    cmd: >-
-      ${rustingstrata} --alias qwen4-35b-iq3xxs-256k --ctx 262144 ${qwen4-rs-args}
     checkEndpoint: /health

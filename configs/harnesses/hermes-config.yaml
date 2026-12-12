@@ -2,14 +2,10 @@
 agent:
   reasoning_overrides:
     qwen4-35b-iq3xxs-local: high
-    qwen4-35b-iq3xxs-64k: high
 
 model_aliases:
   qwen4:
     model: qwen4-35b-iq3xxs-local
-    provider: llamaswap
-  qwen4-64k:
-    model: qwen4-35b-iq3xxs-64k
     provider: llamaswap
 
 providers:
@@ -23,5 +19,3 @@ providers:
     models:
       qwen4-35b-iq3xxs-local:
         context_length: 131072
-      qwen4-35b-iq3xxs-64k:
-        context_length: 65536
