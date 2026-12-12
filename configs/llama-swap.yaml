@@ -21,7 +21,8 @@ macros:
     --cache-ram 2048 --reasoning-effort high --temp 0.6 --top-k 20 --top-p 0.95 --min-p 0.01 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3 --max-tokens 32768
 
 models:
-  # Tuned 128K high-reasoning + DRY profile: 64.4 tok/s @ 14K high stress, 72-93 tok/s live across all 5 harnesses (11K-24K), 94-106 tok/s code, 0 loops, 7s load
+  # Tuned 128K Vulkan GPU topk_rows + high-reasoning + DRY profile (7,308/10,496 GPU experts, 0 loops):
+  # Pi 81.7 @ 14.9K | opencode 100.4 @ 15.2K | Hermes 83.9 @ 24.2K | omp 90.3 @ 10.7K | Claude Code 111.1 @ 20.4K | 100.1 sampled / 118.8 greedy code
   "qwen4-35b-iq3xxs-local":
     aliases: ["qwen4-35b-iq3xxs-128k"]
     env:
@@ -29,9 +30,13 @@ models:
       - "STRATA_KV_HOST=all"
       - "STRATA_VK_DP4=0"
       - "STRATA_VK_NO_TQ=1"
+      - "STRATA_VK_NO_COND=1"
       - "STRATA_VK_PRIORITY=high"
       - "STRATA_NO_PAGEOUT=1"
       - "STRATA_MOE_PREFETCH=1"
+      - "STRATA_HA_NO_STAGE=1"
+      - "STRATA_WDDM_SLACK_MB=32"
+      - "STRATA_MTP_ADAPT_THRESH=10,8"
       - "STRATA_NO_UPDATE_CHECK=1"
     cmd: >-
       ${rustingstrata} --alias qwen4-35b-iq3xxs-local --ctx 131072 ${qwen4-rs-args}

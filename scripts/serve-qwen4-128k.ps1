@@ -3,11 +3,13 @@
   Starts Qwen4-35B-A3B on AMD RDNA2 (Vulkan) with tuned 128K settings reaching 96-105+ tok/s.
 
 .PARAMETER Profile
-  balanced        : (Default) chunk 512 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + temp 0.6 + presence 0 + DRY 0.8/3.
-                    Measured RX 6750 XT @ 128K (0 loops across all 5 harnesses): 64.4 tok/s @ 14K high 2.5K-tok stress,
-                    72.1-93.3 tok/s live across Pi/opencode/Hermes/omp/Claude Code (11K-24K depth), 93.6-106.2 tok/s code, 7,158 GPU experts.
-  fast-prefill    : chunk 1024 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + temp 0.6 + presence 0 + DRY 0.8/3.
-                    Measured RX 6750 XT @ 128K: 579 tok/s 14K prefill (261 tok/s @ 114K NIAH PASS), 65.7 tok/s @ 14K high thinking.
+  balanced        : (Default) Patched Vulkan GPU topk_rows + chunk 512 + mtp 3 + STRATA_HA_NO_STAGE=1 + STRATA_VK_NO_COND=1
+                    + STRATA_WDDM_SLACK_MB=32 + STRATA_MTP_ADAPT_THRESH=10,8 + tail-skip 7 + reasoning-effort high + DRY 0.8/3.
+                    Measured RX 6750 XT @ 128K (7,308/10,496 GPU experts, 0 loops across all 5 harnesses):
+                    Pi 81.7 @ 14.9K, opencode 100.4 @ 15.2K, Hermes 83.9 @ 24.2K, omp 90.3 @ 10.7K, Claude Code 111.1 @ 20.4K,
+                    100.1 tok/s sampled code, 118.8 tok/s greedy code.
+  fast-prefill    : chunk 1024 + mtp 3 + KV prefill staging ON + tail-skip 7 + reasoning-effort high + temp 0.6 + DRY 0.8/3.
+                    Measured RX 6750 XT @ 128K: 579 tok/s 14K prefill (261 tok/s @ 114K NIAH PASS).
   strict-lossless : chunk 1024 + mtp 3 + KV prefill staging + full 8/8 expert routing (no tail-skip).
                     Measured RX 6750 XT @ 128K: 91.4-94.2 tok/s unseen code, 66.1 tok/s prose,
                     261 tok/s prefill & 51.1 tok/s decode at 114K context (NIAH PASS).
@@ -45,9 +47,12 @@ $env:STRATA_VK_NO_COOP       = "1"    # Avoid slower cooperative-matrix fallback
 $env:STRATA_KV_HOST          = "all"  # Keep 128K q4 KV (~720 MiB) in host GTT RAM -> +650 GPU experts
 $env:STRATA_VK_DP4           = "0"    # CRITICAL (+28%): float GEMM beats int8 DP4a on RDNA2 Vulkan
 $env:STRATA_VK_NO_TQ         = "1"    # Avoid async transfer-queue stalls on Windows AMD Vulkan
+$env:STRATA_VK_NO_COND       = "1"    # Skip 40x per-layer conditional rendering stalls on NVMe/resident experts
 $env:STRATA_VK_PRIORITY      = "high" # High compute queue priority
 $env:STRATA_NO_PAGEOUT       = "1"    # Prevent OS working-set trimming of resident host expert pages
 $env:STRATA_MOE_PREFETCH     = "1"    # Prefetch next layer's experts into RDNA2's 96 MB Infinity Cache
+$env:STRATA_WDDM_SLACK_MB    = "32"   # Tight WDDM scratch slack (+85 extra GPU experts, 0 OOMs)
+$env:STRATA_MTP_ADAPT_THRESH = "10,8" # Graded partial-MoE MTP depth (3 -> 2 -> 1) instead of 11/12 cliff
 $env:STRATA_NO_UPDATE_CHECK  = "1"
 Remove-Item "Env:STRATA_HA_NO_STAGE" -ErrorAction SilentlyContinue
 
@@ -58,6 +63,7 @@ switch ($Profile) {
   "balanced" {
     $chunk = 512
     $tailSkip = 7
+    $env:STRATA_HA_NO_STAGE = "1"
   }
   "fast-prefill" {
     $chunk = 1024

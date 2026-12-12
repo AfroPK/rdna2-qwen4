@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Clones RustingStrata, applies the WDDM Vulkan VRAM headroom patch, and builds a native release binary.
+  Clones RustingStrata, installs the Vulkan 1.3 GPU topk_rows shader + RDNA2 WDDM/sampling patch, and builds a native release binary.
 
 .PARAMETER InstallDir
   Target directory for the RustingStrata checkout and release build. Default: C:\Tools\rustingstrata-main
@@ -28,9 +28,13 @@ foreach ($tool in @("git", "cargo", "rustc")) {
   }
 }
 
-$repoRoot  = Split-Path -Parent $PSScriptRoot
-$patchFile = Join-Path $repoRoot "patches\rustingstrata-wddm-vram-headroom.patch"
-if (-not (Test-Path $patchFile)) { throw "Patch not found: $patchFile" }
+$repoRoot   = Split-Path -Parent $PSScriptRoot
+$patchFile  = Join-Path $repoRoot "patches\rustingstrata-rdna2-topk-and-headroom.patch"
+$topkComp   = Join-Path $repoRoot "patches\topk_rows.comp"
+$topkSpv    = Join-Path $repoRoot "patches\topk_rows.spv"
+foreach ($req in @($patchFile, $topkComp, $topkSpv)) {
+  if (-not (Test-Path $req)) { throw "Required patch artifact not found: $req" }
+}
 
 if (-not (Test-Path $InstallDir)) {
   Write-Host "[1/4] Cloning RustingStudio/RustingStrata into $InstallDir..." -ForegroundColor Cyan
@@ -54,18 +58,20 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { throw "git checkout failed" }
 
-  Write-Host "[3/4] Applying WDDM Vulkan lazy-scratch headroom patch..." -ForegroundColor Cyan
+  Write-Host "[3/4] Installing Vulkan GPU topk_rows.spv and applying RDNA2 headroom/sampling patch..." -ForegroundColor Cyan
+  Copy-Item -Path $topkComp -Destination (Join-Path $InstallDir "src\vulkan\shaders\topk_rows.comp") -Force
+  Copy-Item -Path $topkSpv  -Destination (Join-Path $InstallDir "src\vulkan\spv\topk_rows.spv") -Force
   & git apply --check $patchFile 2>$null
   if ($LASTEXITCODE -eq 0) {
     & git apply $patchFile
     if ($LASTEXITCODE -ne 0) { throw "git apply failed" }
-    Write-Host "  Applied patches/rustingstrata-wddm-vram-headroom.patch" -ForegroundColor Green
+    Write-Host "  Applied patches/rustingstrata-rdna2-topk-and-headroom.patch (+ topk_rows.spv)" -ForegroundColor Green
   } else {
     & git apply --reverse --check $patchFile 2>$null
     if ($LASTEXITCODE -eq 0) {
       Write-Host "  Patch already applied; continuing." -ForegroundColor Yellow
     } else {
-      throw "Patch does not apply cleanly on this commit. Inspect src/gpu_model.rs around ExpertCache::new."
+      throw "Patch does not apply cleanly on this commit. Inspect src/gpu_model.rs, src/ops.rs, and src/vulkan/mod.rs."
     }
   }
 

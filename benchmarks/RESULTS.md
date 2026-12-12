@@ -100,3 +100,33 @@ Live agent turns in `omp` (`prompt=12,902 tok`, `tools=12`, `reasoning_effort: h
 - **Hermes (`model qwen4`, `prompt=24,198 tok`, 32 tools, 2,638 out):** **`72.5 tok/s`** at 24K depth (`70.0%` accept, `98.6%` expert hit, `finish=stop`).
 - **omp (default tools ON, `prompt=10,671 tok`, 11 tools):** **`93.3 tok/s`** (`99.5 tok/s` @ 3.1K, thinking verified via `--print-thoughts`, `finish=stop`).
 - **Claude Code (`claude-qwen4.cmd`, `/v1/messages`, `prompt=20,412 tok`, 23 tools):** **`90.6–92.0 tok/s`** at 20K depth (`has_thinking_block=True`, `98.4–99.2%` expert hit, `finish=stop`).
+
+---
+
+## Phase 6 — Vulkan 1.3 GPU `topk_rows.spv` Shader + Engine Patch (`81.7–111.1 tok/s` Live Across All 5 Harnesses!)
+
+Seed-locked (`seed=42`) profiling at 14K context showed pure `temp=0.6` sampling spent **4.6–10.0 ms/step** copying 4 MB of 248K f32 logits over PCIe and scanning them on CPU, while `adaptive_draft_len` collapsed `--mtp 3` straight to `k_eff = 1` below 91.7% hits and 128 MiB WDDM slack left VRAM unused.
+
+We built [`patches/topk_rows.comp`](../patches/topk_rows.comp) → [`patches/topk_rows.spv`](../patches/topk_rows.spv) + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](../patches/rustingstrata-rdna2-topk-and-headroom.patch) (`vulkan_topk_rows_matches_cpu` verified **100% bit-for-bit exact** on RX 6750 XT hardware across 4 × 248,320 logits including ties and adversarial single-thread top-14 refill):
+- Extracts top-32 `(token_id, logit)` per verify row on GPU (reusing existing `XQ` scratch, **0 extra VRAM**) and copies **1 KB** instead of **4 MB** over PCIe.
+- Runs exact `Sampler::cands_from_topk` (`temp=0.6`, `top_k=20`, `top_p=0.95`, `min_p=0.01`, DRY `0.8/3`) over 32 floats instead of 248,320 floats (exact bit-for-bit distribution whenever `top_k + dry.len() <= 32`, with automatic full-row fallback otherwise).
+- Adds zero-clone `verify_flat` / in-place `pick_mut` / `accept_mut`, zero-alloc `dry_penalties`, graded `STRATA_MTP_ADAPT_THRESH=10,8`, and `STRATA_WDDM_SLACK_MB=32` (+ `STRATA_HA_NO_STAGE=1` + `STRATA_VK_NO_COND=1` -> **7,308 / 10,496 GPU experts**, +328 more in VRAM, 0 OOMs).
+
+### Seed-Locked (`seed=42`) A/B Proof (`STRATA_NO_GPU_TOPK=1` vs GPU `topk_rows.spv` ON)
+
+| Run | Config (`7,308` GPU experts, `chunk 512`, `temp=0.6`, DRY `0.8/3`, NO `--think-temp 0`) | 14K Sampled `high` (`1,024` tok) | Short Sampled Code (`temp=0.6`) | Short Greedy Code (`temp=0`) |
+|---|---|---:|---:|---:|
+| 6.1 | `STRATA_NO_GPU_TOPK=1`, `mtp 3`, `thresh=11,11` | 51.5 tok/s (`34.1 ms/step`) | 77.5 tok/s (`40.1 ms/step`) | 95.3 tok/s |
+| 6.2 | **GPU `topk_rows.spv` ON**, `mtp 3`, `thresh=11,11` | **57.0 tok/s** (`29.5 ms/step`, **-4.6 ms/step**) | **100.1 tok/s** (`30.1 ms/step`, **+29.2%!**) | 98.7 tok/s |
+| **6.3** | **GPU `topk_rows.spv` ON, `mtp 3`, `thresh=10,8` (LIVE DEFAULT)** | **62.6 tok/s** (**+21.6%** vs 6.1!) | **92.8–100.1 tok/s** | **118.8 tok/s** |
+| 6.4 | GPU `topk_rows.spv` ON, `mtp 4`, `thresh=10,8` | 54.6 tok/s | **100.3 tok/s** | **124.7 tok/s** |
+
+### Live 5-Harness Verification on Run 6.3 (`http://127.0.0.1:8080`, `reasoning_effort: high`, pure sampled `temp=0.6` + DRY `0.8/3`)
+
+| Harness | Real Prompt + Tools | Output & Exit | **Measured Decode** | Draft Accept | Expert Hit |
+|---|---:|---|---:|---:|---:|
+| **Claude Code** (`claude-qwen4.cmd`, `/v1/messages`) | **20,412 tok** · 23 tools | `180 tok` · `exit=0` · `finish=stop` | **111.1 tok/s** | 86.7% | 98.5% |
+| **opencode** (`agent qwen4`) | **15,200 tok** · 12 tools | `240 tok` · `exit=0` · `finish=stop` | **100.4 tok/s** | 81.5% | 97.7% |
+| **omp** (default tools ON) | **10,671 tok** · 11 tools | `698 tok` · `exit=0` · `finish=stop` | **90.3 tok/s** | 72.7% | 98.4% |
+| **Hermes** (`model qwen4`) | **24,198 tok** · 32 tools | `1,213 tok` · `exit=0` · `finish=stop` | **83.9 tok/s** | 71.5% | 98.5% |
+| **Pi** (`pi-qwen4.cmd`) | **14,908 tok** · 28 tools | `226 tok` · `exit=0` · `finish=stop` | **81.7 tok/s** *(cold turn 1)* | 78.5% | 91.1% |
