@@ -4,7 +4,7 @@
 
 .PARAMETER Profile
   balanced        : (Default) Patched Vulkan GPU topk_rows + chunk 512 + mtp 3 + STRATA_HA_NO_STAGE=1 + STRATA_VK_NO_COND=1
-                    + STRATA_WDDM_SLACK_MB=32 + STRATA_MTP_ADAPT_THRESH=10,8 + tail-skip 7 + reasoning-effort high + DRY 0.8/3.
+                    + STRATA_WDDM_SLACK_MB=512 + STRATA_MTP_ADAPT_THRESH=7,5 + tail-skip 7 + reasoning-effort high + DRY 0.8/3.
                     Measured RX 6750 XT @ 128K (7,308/10,496 GPU experts, 0 loops across all 5 harnesses):
                     Pi 81.7 @ 14.9K, opencode 100.4 @ 15.2K, Hermes 83.9 @ 24.2K, omp 90.3 @ 10.7K, Claude Code 111.1 @ 20.4K,
                     100.1 tok/s sampled code, 118.8 tok/s greedy code.
@@ -51,8 +51,8 @@ $env:STRATA_VK_NO_COND       = "1"    # Skip 40x per-layer conditional rendering
 $env:STRATA_VK_PRIORITY      = "high" # High compute queue priority
 $env:STRATA_NO_PAGEOUT       = "1"    # Prevent OS working-set trimming of resident host expert pages
 $env:STRATA_MOE_PREFETCH     = "1"    # Prefetch next layer's experts into RDNA2's 96 MB Infinity Cache
-$env:STRATA_WDDM_SLACK_MB    = "32"   # Tight WDDM scratch slack (+85 extra GPU experts, 0 OOMs)
-$env:STRATA_MTP_ADAPT_THRESH = "10,8" # Graded partial-MoE MTP depth (3 -> 2 -> 1) instead of 11/12 cliff
+$env:STRATA_WDDM_SLACK_MB    = "512"  # Zero WDDM PCIe VRAM spill even with desktop/Parsec/Sunshine (+16-29% vs slack=32 spill)
+$env:STRATA_MTP_ADAPT_THRESH = "7,5"  # Graded partial-MoE MTP depth (>=7 -> 3, >=5 -> 2, <5 -> 1) keeps <think> fast
 $env:STRATA_NO_UPDATE_CHECK  = "1"
 Remove-Item "Env:STRATA_HA_NO_STAGE" -ErrorAction SilentlyContinue
 

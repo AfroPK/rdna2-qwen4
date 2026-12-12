@@ -35,8 +35,8 @@ models:
       - "STRATA_NO_PAGEOUT=1"
       - "STRATA_MOE_PREFETCH=1"
       - "STRATA_HA_NO_STAGE=1"
-      - "STRATA_WDDM_SLACK_MB=32"
-      - "STRATA_MTP_ADAPT_THRESH=10,8"
+      - "STRATA_WDDM_SLACK_MB=512"
+      - "STRATA_MTP_ADAPT_THRESH=7,5"
       - "STRATA_NO_UPDATE_CHECK=1"
     cmd: >-
       ${rustingstrata} --alias qwen4-35b-iq3xxs-local --ctx 131072 ${qwen4-rs-args}
