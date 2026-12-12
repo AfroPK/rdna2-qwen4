@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/header.png" alt="RDNA2 QWEN4 100TPS: 100+ tok/s · 128k ctx · rx 6750 xt" width="100%">
+  <img src=".github/assets/header.png" alt="RDNA2 QWEN4: 100+ tok/s · 128k ctx · rx 6750 xt" width="100%">
 </p>
 
 <p align="center">
@@ -11,7 +11,7 @@
 
 <p><img src=".github/assets/section-about.png" alt="01 About" width="100%"></p>
 
-**`{ rdna2-qwen4-100tps }`**: Guide, patch, scripts, benchmarks, and harness configs to run **Qwen4-35B-A3B** (`ISTA GSQ-RCO IQ3_XXS`) at **100+ tok/s decode** with a full **128K (`131,072`) context window** on a 12 GB AMD RDNA2 GPU.
+**`{ rdna2-qwen4 }`**: Guide, patch, scripts, benchmarks, and harness configs to run **Qwen4-35B-A3B** (`ISTA GSQ-RCO IQ3_XXS`) at **100+ tok/s decode** with a full **128K (`131,072`) context window** on a 12 GB AMD RDNA2 GPU.
 
 I put this together after testing every December 2026 inference engine I could build on my RX 6750 XT (`gfx1031`). Mainline `llama.cpp` ROCm (`b13171`) and `PolyStrata` HIP topped out around 48–54 tok/s on code at 128K; switching to `RustingStrata` on Vulkan with float GEMM (`STRATA_VK_DP4=0`), host-RAM KV (`STRATA_KV_HOST=all`), `--chunk 512 --mtp 3`, a custom **Vulkan 1.3 GPU `topk_rows.spv` shader** (1 KB D2H instead of 4 MB/step on sampled `temp=0.6` decode!), graded partial-MoE MTP adaptation, DRY anti-loop sampling, and a WDDM VRAM headroom patch pushed **sampled `high`-reasoning coding agents up to 81.7–111.1 tok/s at 10K–24K context** (and **100.1 tok/s sampled / 118.8–124.7 tok/s greedy code**) with a verified **113,907-token** needle pass. Every step below has a verification gate so either a human or a coding agent can reproduce it end to end.
 
