@@ -3,11 +3,11 @@
   Starts Qwen4-35B-A3B on AMD RDNA2 (Vulkan) with tuned 128K settings reaching 96-105+ tok/s.
 
 .PARAMETER Profile
-  balanced        : (Default) chunk 512 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + think-temp 0 + presence-penalty 0.5.
-                    Measured RX 6750 XT @ 128K: 69.4-73.8 tok/s @ 14K high thinking (up from 40-48 tok/s), 100.3 tok/s live omp high,
-                    98.9-106.2 tok/s short greedy code, 90.6-103.2 tok/s sampled code, 429 tok/s 14K prefill, 7,158 GPU experts.
-  fast-prefill    : chunk 1024 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + think-temp 0 + presence-penalty 0.5.
-                    Measured RX 6750 XT @ 128K: 579 tok/s 14K prefill (261 tok/s @ 114K NIAH PASS), 67.5-73.8 tok/s @ 14K high thinking.
+  balanced        : (Default) chunk 512 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + temp 0.6 + presence 0 + DRY 0.8/3.
+                    Measured RX 6750 XT @ 128K (0 loops across all 5 harnesses): 64.4 tok/s @ 14K high 2.5K-tok stress,
+                    72.1-93.3 tok/s live across Pi/opencode/Hermes/omp/Claude Code (11K-24K depth), 93.6-106.2 tok/s code, 7,158 GPU experts.
+  fast-prefill    : chunk 1024 + mtp 3 + KV prefill staging + tail-skip 7 + reasoning-effort high + temp 0.6 + presence 0 + DRY 0.8/3.
+                    Measured RX 6750 XT @ 128K: 579 tok/s 14K prefill (261 tok/s @ 114K NIAH PASS), 65.7 tok/s @ 14K high thinking.
   strict-lossless : chunk 1024 + mtp 3 + KV prefill staging + full 8/8 expert routing (no tail-skip).
                     Measured RX 6750 XT @ 128K: 91.4-94.2 tok/s unseen code, 66.1 tok/s prose,
                     261 tok/s prefill & 51.1 tok/s decode at 114K context (NIAH PASS).
@@ -92,11 +92,12 @@ $argsList = @(
   "--no-webui",
   "--reasoning-effort", "high",
   "--temp", "0.6",
-  "--think-temp", "0",
   "--top-k", "20",
   "--top-p", "0.95",
   "--min-p", "0.01",
-  "--presence-penalty", "0.5",
+  "--presence-penalty", "0.0",
+  "--dry-multiplier", "0.8",
+  "--dry-allowed-length", "3",
   "--max-tokens", "32768"
 )
 

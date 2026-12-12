@@ -91,9 +91,12 @@ Live agent turns in `omp` (`prompt=12,902 tok`, `tools=12`, `reasoning_effort: h
 | 5.7 | `chunk 1024`, `mtp 3`, `--think-temp 0`, `pres=0.0` *(2,500-tok stress)* | 7,033 | 67.5 tok/s *(2.5K)* | 577.6 | 79.4 / 77.9 | 63.6% | No (`max12g=1`) |
 | 5.8 | `chunk 512`, `mtp 5`, `--think-temp 0`, `pres=0.0` *(2,500-tok stress)* | 7,109 | 62.2 tok/s *(2.5K)* | 428.7 | 90.1 / 83.2 | 54.1% | No (`max12g=1`) |
 | 5.9 | `chunk 512`, `mtp 3`, `temp=0.6`, `pres=0.0` (pure sampled, 2.5K stress) | **7,158** | 64.7 tok/s *(2.5K)* | 429.6 | **106.2** / 91.9 | 63.5% | No (`max12g=1`) |
-| **5.10** | **WINNER (`--chunk 512 --mtp 3 --reasoning-effort high --temp 0.6 --think-temp 0 --presence-penalty 0.5`)** | **7,158 (+178)** | **69.4 tok/s** *(2.5K)* · **71.3 tok/s** *(1.5K live)* | 429.3 | **98.9–105.1 / 82.7–103.2** | **63.2–83.7%** | **No (`max12g=1`)** |
+| 5.10 | `chunk 512`, `mtp 3`, `--think-temp 0`, `pres=0.5` | 7,158 | 69.4 *(2.5K)* · 71.3 *(1.5K)* | 429.3 | 98.9–105.1 / 82.7–103.2 | 63–84% | **FAIL on `opencode` (32,768-tok greedy loop!)** — `verify_greedy` skips penalties! |
+| **5.11** | **FINAL WINNER (`--chunk 512 --mtp 3 --reasoning-effort high --temp 0.6 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3`)** | **7,158 (+178)** | **64.4 tok/s** *(2.5K live)* | 414.8 | **93.6–106.2 / 91.9–97.7** | **70–84%** | **0 loops across ALL 5 harnesses!** |
 
-**Live `llama-swap :8080` + harness verification on Run 5.10:**
-- **Live `omp` headless (`defaultThinkingLevel: high`, `prompt=3,126 tok`, `4,036` output tok, `finish=stop`):** **`100.3 tok/s`** (`83.7%` draft accept, `98.2%` expert hit rate).
-- **Short `high`-effort thinking check (`--think-temp 0` vs `0.6`):** `--think-temp 0` finished in **548 tokens @ `112.3 tok/s`** (`max12g=1`) vs `3,710 tokens @ 92.3 tok/s` (`max12g=4`) at `think_temp=0.6` — both faster and 6.8× more concise.
-- **Live Anthropic `/v1/messages` (Claude Code, `['thinking', 'text']`):** **`84.7 tok/s`**.
+**Live 5-harness audit on Run 5.11 (`http://127.0.0.1:8080`, all `reasoning_effort: high`, thinking blocks verified ON, 0 loops):**
+- **Pi (`pi-qwen4.cmd`, `prompt=14,908 tok`, 28 tools):** **`72.1 tok/s`** (`14,864` KV-cached turn 2 -> `66.8 tok/s`, `has_thinking_block=True`, `finish=stop`).
+- **opencode (`agent qwen4`, `prompt=15,200 tok`, 12 tools):** **`90.3–91.4 tok/s`** (`15,156` KV-cached turn 2, `has_thinking_block=True`, `finish=stop` — 32K loop completely gone!).
+- **Hermes (`model qwen4`, `prompt=24,198 tok`, 32 tools, 2,638 out):** **`72.5 tok/s`** at 24K depth (`70.0%` accept, `98.6%` expert hit, `finish=stop`).
+- **omp (default tools ON, `prompt=10,671 tok`, 11 tools):** **`93.3 tok/s`** (`99.5 tok/s` @ 3.1K, thinking verified via `--print-thoughts`, `finish=stop`).
+- **Claude Code (`claude-qwen4.cmd`, `/v1/messages`, `prompt=20,412 tok`, 23 tools):** **`90.6–92.0 tok/s`** at 20K depth (`has_thinking_block=True`, `98.4–99.2%` expert hit, `finish=stop`).

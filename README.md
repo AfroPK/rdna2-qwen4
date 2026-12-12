@@ -22,14 +22,14 @@ I put this together after testing every December 2026 inference engine I could b
 
 All runs use zero-repetition **unseen** prompts after an unrelated warmup ([`benchmarks/verify_128k.py`](benchmarks/verify_128k.py) · [`benchmarks/bench_fresh.py`](benchmarks/bench_fresh.py)).
 
-| Profile (`RustingStrata` Vulkan) | 14K `high` Thinking | Live `omp` (`high`) | Unseen Code (`temp=0` / `0.6`) | Unseen `prose_raft` | 113,907-tok NIAH | 14K / 114K Prefill | Cold Load |
+| Profile (`RustingStrata` Vulkan) | 14K `high` Stress | Live Harnesses (`high`, 11K–24K) | Unseen Code (`temp=0` / `0.6`) | Unseen `prose_raft` | 113,907-tok NIAH | 14K / 114K Prefill | Cold Load |
 |---|---:|---:|---:|---:|---|---:|---:|
-| **`balanced`** *(default via `llama-swap`: `chunk 512`, `--mtp 3`, `--think-temp 0`, `--presence-penalty 0.5`, `--tail-skip 7`)* | **69.4–73.8 tok/s** | **100.3 tok/s** *(4,036 tok)* | **98.9–106.2 / 90.6–103.2 tok/s** | **72.5–77.0 tok/s** | **PASS** (51–55 tok/s) | **429 / 148–261 tok/s** | **7 s** |
-| **`fast-prefill`** (`chunk 1024`, `--mtp 3`, KV staging ON, `--think-temp 0`, `--tail-skip 7`) | **67.5–73.8 tok/s** | — | **96.9–102.5 / 77.9 tok/s** | **77.0–77.3 tok/s** | **PASS** (51–55 tok/s) | **579 / 261.0 tok/s** | **7 s** |
+| **`balanced`** *(default via `llama-swap`: `chunk 512`, `--mtp 3`, `--presence-penalty 0.0`, `--dry-multiplier 0.8 --dry-allowed-length 3`, `--tail-skip 7`)* | **64.4 tok/s** *(2.5K tok, 0 loops)* | **72.1–93.3 tok/s** *(all 5 pass)* | **93.6–106.2 / 91.9–97.7 tok/s** | **72.5–77.0 tok/s** | **PASS** (51–55 tok/s) | **415–429 / 148–261 tok/s** | **7 s** |
+| **`fast-prefill`** (`chunk 1024`, `--mtp 3`, KV staging ON, `--presence-penalty 0.0`, DRY, `--tail-skip 7`) | **65.7 tok/s** | — | **86.2–102.5 / 77.9 tok/s** | **77.0–77.3 tok/s** | **PASS** (51–55 tok/s) | **579 / 261.0 tok/s** | **7 s** |
 | **`max-decode`** (`chunk 512`, `STRATA_HA_NO_STAGE=1`, `--tail-skip 7`) | — | — | **95.6–105.9 tok/s** | **72.5–75.7 tok/s** | **PASS** (55.4 tok/s) | 411 / 148.1 tok/s | **7 s** |
 | **`strict-lossless`** (`chunk 1024`, KV staging ON, full 8/8 routing) | — | — | **91.4–94.2 tok/s** | **66.1 tok/s** | **PASS** (51.1 tok/s) | **579 / 261.0 tok/s** | **7 s** |
 
-Short `high`-effort thinking turns peak at **112.3 tok/s** (`548 tok`, zero repetition), warm repeated code peaks at **110.3–131.1 tok/s**, and Anthropic `/v1/messages` with thinking runs at **84.7–94.5 tok/s** with zero OOMs.
+Verified live at `reasoning_effort: high` across all 5 harnesses (zero loops, thinking active): **Pi** `72.1 tok/s` (`14.9K`, 28 tools), **opencode** `90.3–91.4 tok/s` (`15.2K`, 12 tools), **Hermes** `72.5 tok/s` (`24.2K`, 32 tools), **omp** `93.3 tok/s` (`10.7K`, 11 tools; `99.5 tok/s` @ 3.1K), and **Claude Code** `90.6–92.0 tok/s` (`20.4K`, 23 tools via `/v1/messages`). Warm repeated code peaks at **110.3–131.1 tok/s**.
 
 ### Engine comparison on the same card (128K · `ISTA GSQ-RCO IQ3_XXS`)
 
@@ -54,16 +54,17 @@ Each setting below was isolated with A/B runs on the RX 6750 XT ([`benchmarks/RE
 | 🧠 | **`STRATA_KV_HOST=all`** | **+650 GPU experts** · flat 6K->48K decode (`46.6 -> 46.7`) | Added in `RustingStrata` PR #372. Moves Qwen4's 720 MiB 128K `q4` KV to host GTT RAM. Qwen4 only has 10 sparse QSA attention layers (2 KV heads, top-512), so PCIe 4.0 x16 reads cost almost nothing. |
 | 📦 | **`--chunk 512` + `--mtp 3`** (vs `--chunk 4096` / `--mtp 5`) | **+700–880 GPU experts** (`7,158 / 10,496`) · **+50% faster 14K thinking** | Default `--chunk 4096` holds **1,142 MiB** of prefill scratch; `--chunk 512` cuts that to **214 MiB** (+125 more experts than `chunk 1024`), and `--mtp 3` frees +53 more experts while avoiding excess CPU expert misses on partially-resident MoE verify passes. Keep default `STRATA_MTP_ADAPT=1` (`=0` slows 14K thinking from `71 -> 45 tok/s`). |
 | 🎯 | **`STRATA_VK_NO_COOP=1` · `NO_TQ=1` · `PRIORITY=high` · `NO_PAGEOUT=1` · `MOE_PREFETCH=1`** | **+15–25%** on prose and 6K depth | Skips slower cooperative-matrix and async transfer-queue sync on Windows AMD Vulkan, stops OS working-set trimming, and prefetches next-layer MoE weights into RDNA2's **96 MB Infinity Cache**. |
-| 🧭 | **`--reasoning-effort high --think-temp 0 --temp 0.6 --presence-penalty 0.5`** | **48.0 -> 69.4–73.8 tok/s** @ 14K `high` thinking · **112.3 tok/s** short `high` | At `temp > 0`, `RustingStrata` Vulkan copies full 248K f32 logits over PCIe per verify row and runs CPU penalty scans, while `presence=1.5` fights MTP draft acceptance. `--think-temp 0` uses GPU `argmax_rows` (24 B D2H!) inside `<think>` (faster AND 6.8× less rambling with zero loops), then switches back to sampled `temp=0.6` (`presence=0.5`) after `</think>`! |
+| 🧭 | **`--reasoning-effort high --temp 0.6 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3`** | **48.0 -> 64.4 tok/s** @ 14K stress · **72–93 tok/s** across all 5 harnesses (0 loops) | `presence=1.5` fires on every token, clones 1 MB logits per verify row, and clashes with MTP drafts. Replacing it with `presence=0.0` + **DRY (`0.8 / 1.75 / 3`)** skips the penalty clone on non-repeating tokens (full speed + high MTP acceptance) while killing any 3+ token loop exponentially. *(Avoid `--think-temp 0`: `verify_greedy` skips all penalties when `temp <= 0`, which caused a 32K greedy loop on `opencode`'s 15K prompt!)* |
 | 🚀 | **`--mtp 3 --spec-type suffix,ngram-simple`** | **66–84% acceptance** · **~2× faster** than DFlash2 | Uses Qwen4's embedded MTP head (`blk.40`, zero extra draft VRAM) cascaded with suffix-tree + n-gram lookup. On 12 GB partial-offload MoE, `--mtp 3` beats `--mtp 5` on both 14K thinking (`69.4` vs `62.2 tok/s`) and code (`99–106` vs `90 tok/s`). |
 | 🔧 | **`--fast-cpu` + `--tail-skip 7`** | `--fast-cpu`: **+8–23%** code · `--tail-skip 7`: **+6–11%** (`91.4 -> 102.5`) | `--fast-cpu` runs Q8_K AVX2 SIMD on Zen 3 for the 2–4% CPU expert misses. `--tail-skip 7` drops only the lowest-weight 8th expert if it misses VRAM (<0.4% routed weight; passes 114K NIAH, tools, thinking). Drop `--tail-skip 7` for strict 8/8 routing (`strict-lossless`). |
 | 🛡️ | **[`rustingstrata-wddm-vram-headroom.patch`](patches/rustingstrata-wddm-vram-headroom.patch)** | **0 / N cold OOMs** across startup and 114K prompts | On Windows WDDM, `--vram-margin` breaks under `VK_EXT_memory_budget` when `dwm.exe` holds reclaimable VRAM, while omitting it skipped subtracting `lazy_scratch`, leaving 0 MiB for the first 96 KB–2 MiB runtime alloc. Always reserving `lazy_scratch + 128 MiB` prevents OOMs while auto-scaling experts to free VRAM. |
 
 > [!WARNING]
-> **Skip `--kv q2`, `--kv turbo*`, and `--prefill-cpu` on RDNA2 Vulkan:**
+> **Skip `--kv q2`, `--kv turbo*`, `--prefill-cpu`, and `--think-temp 0` on RDNA2 Vulkan:**
 > - `--kv q2` introduced minor token corruption on 8.8K NIAH (`"LS7-trees"` instead of `"LSM-trees"`). Stay on **`--kv q4`** (clean 114K NIAH pass).
 > - `--kv turbo*` is disabled upstream on Vulkan (`src/vulkan/mod.rs:401` — wrong text and 64 KB shared memory).
 > - `--prefill-cpu` slowed 6K prefill from 602 to 506 tok/s on Ryzen 7 5700X + RX 6750 XT.
+> - `--think-temp 0` routes `<think>` through `verify_greedy` which skips all repetition/DRY penalties, causing 32K-token repetition loops on some long agent system prompts (reproduced on `opencode` at 15.2K tokens). Use `--temp 0.6 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3` instead!
 
 <p><img src=".github/assets/section-setup.png" alt="03 Setup" width="100%"></p>
 
@@ -150,7 +151,8 @@ If you are an autonomous coding agent setting this up on a Windows RDNA2 machine
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Agentic `high` thinking stuck at ~40–48 tok/s at 13K+ context | Sampled `<think>` (`temp=0.6`, `presence=1.5`) copies 6 MB/step logits over PCIe + clashes with MTP, and `--mtp 5` triggers extra CPU misses | Pass **`--chunk 512 --mtp 3 --reasoning-effort high --think-temp 0 --presence-penalty 0.5`** (keeps default `STRATA_MTP_ADAPT=1`) -> jumps to **69–74 tok/s** @ 14K and **100+ tok/s** live `omp` |
+| Agentic `high` thinking stuck at ~40–48 tok/s at 13K+ context | `--presence-penalty 1.5` clashes with MTP drafts + clones 1 MB logits per verify row, and `--mtp 5` triggers extra CPU misses | Pass **`--chunk 512 --mtp 3 --reasoning-effort high --temp 0.6 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3`** (keeps default `STRATA_MTP_ADAPT=1`) -> jumps to **64.4 tok/s** @ 14K stress and **72–93 tok/s** live across all 5 harnesses (0 loops) |
+| Model enters a 32K-token thinking loop on a long agent prompt | `--think-temp 0` bypasses all penalties in `verify_greedy` (`src/gpu_model.rs:4236`) | Remove `--think-temp 0`; use sampled `--temp 0.6 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3` |
 | Decode stuck at ~55–60 tok/s | Default `--chunk 4096` eating 1,142 MiB VRAM, or `STRATA_VK_DP4=0` unset | Pass `--chunk 512` (or `1024`) and verify `STRATA_VK_DP4=0` is in the server's environment |
 | `allocate 98304` or `2097152 bytes: A device memory allocation has failed` on request 1 | Unpatched `RustingStrata` filling VRAM to 0 MiB free on WDDM | Apply [`patches/rustingstrata-wddm-vram-headroom.patch`](patches/rustingstrata-wddm-vram-headroom.patch) and rebuild |
 | `out of memory: ... would cut into the N MiB --vram-margin` | Passing `--vram-margin` turns on strict `VK_EXT_memory_budget` floor checks against `dwm.exe` | Omit `--vram-margin` and rely on the headroom patch instead |
