@@ -11,18 +11,27 @@
 
 <p><img src=".github/assets/section-about.png" alt="01 About" width="100%"></p>
 
-**`{ rdna2-qwen4 }`**: Guide, patch, scripts, benchmarks, and harness configs to run **Qwen4-35B-A3B** (`ISTA GSQ-RCO IQ3_XXS`) at **100+ tok/s decode** with a full **128K (`131,072`) context window** on a 12 GB AMD RDNA2 GPU.
+**`{ rdna2-qwen4 }`**: Guide, patch, scripts, benchmarks, and harness configs to run **Qwen4-35B-A3B** (`ISTA GSQ-RCO IQ3_XXS`) at **119–133+ tok/s sampled code / 82+ tok/s high-reasoning decode** with a full **128K (`131,072`) context window** on a 12 GB AMD RDNA2 GPU.
 
-I put this together after testing every December 2026 inference engine I could build on my RX 6750 XT (`gfx1031`). Mainline `llama.cpp` ROCm (`b13171`) and `PolyStrata` HIP topped out around 48–54 tok/s on code at 128K; switching to `RustingStrata` on Vulkan with float GEMM (`STRATA_VK_DP4=0`), host-RAM KV (`STRATA_KV_HOST=all`), `--chunk 512 --mtp 3`, a custom **Vulkan 1.3 GPU `topk_rows.spv` shader** (1 KB D2H instead of 4 MB/step on sampled `temp=0.6` decode!), graded partial-MoE MTP adaptation, DRY anti-loop sampling, and a WDDM VRAM headroom patch pushed **sampled `high`-reasoning coding agents up to 81.7–111.1 tok/s at 10K–24K context** (and **100.1 tok/s sampled / 118.8–124.7 tok/s greedy code**) with a verified **113,907-token** needle pass. Every step below has a verification gate so either a human or a coding agent can reproduce it end to end.
+I put this together after testing every December 2026 inference engine I could build on my RX 6750 XT (`gfx1031`). Mainline `llama.cpp` ROCm (`b13171`) and `PolyStrata` HIP topped out around 48–54 tok/s on code at 128K; switching to `RustingStrata v1.8.4` (`1430b05`) on Vulkan with float GEMM (`STRATA_VK_DP4=0`), host-RAM KV (`STRATA_KV_HOST=all`), `--chunk 512 --mtp 3`, **Vulkan Hyper-Connection kernel fusions** (`hc_write_norm`, `gemvq2_silu`, `hc_mix_q`, `-30.4%` GPU barriers), **`moe_gemv_q` `subgroupBallot` dedup + `nsb=2` VGPR preload + `rpw` scaling** (`2.23×` faster down GEMV), **Vulkan 1.3 GPU `topk_rows.spv`**, lossless `STRATA_MTP_SHORT_MAX=96000` (`-36.8%` MTP `lm_head`), graded partial-MoE MTP adaptation, DRY anti-loop sampling, and a WDDM VRAM headroom patch pushed **sampled 1024-token `seed=42` decode to 119.3–133.6 tok/s on code and 82.4–83.6 tok/s on `high`-reasoning `<think>`** (mean **111.8 tok/s**, **+64.2%** over our earlier `ca1ec6f` build!) with a verified **113,907-token** needle pass. Every step below has a verification gate so either a human or a coding agent can reproduce it end to end.
 
 > [!NOTE]
-> Tested on Windows 11 Pro (`26200`) · AMD Adrenalin `26.11.2` (driver `32.0.21045.29003`) · RX 6750 XT 12 GB (`gfx1031`, 432 GB/s, PCIe Gen4 x16) · Ryzen 7 5700X (8C/16T Zen 3) · 32 GB DDR4-3200 · `rustc 1.100.1` · `RustingStrata` `ca1ec6f` + **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** (mirrored in [`patches/`](patches/)). Measured with Windows `dwm.exe` holding ~1.2 GiB VRAM (2 virtual displays); a clean desktop after reboot leaves room for ~700–900 more GPU experts.
+> Tested on Windows 11 Pro (`26200`) · AMD Adrenalin `26.11.2` (driver `32.0.21045.29003`) · RX 6750 XT 12 GB (`gfx1031`, 432 GB/s, PCIe Gen4 x16) · Ryzen 7 5700X (8C/16T Zen 3) · 32 GB DDR4-3200 · `rustc 1.100.1` · `RustingStrata v1.8.4` (`1430b05`) + **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** (mirrored in [`patches/`](patches/)). Measured with Windows `dwm.exe` holding ~1.2 GiB VRAM (2 virtual displays); a clean desktop after reboot leaves room for ~700–900 more GPU experts.
 >
-> Want just the standalone **model-agnostic `RustingStrata` RDNA2 patch** (Vulkan 1.3 GPU `topk_rows.spv` shader, `moe_combine.spv` AMD wave-sync fix, WDDM headroom fix, XML tool-call hardening, technical breakdown, and Windows/Linux apply scripts for any model)? Grab **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** (upstreamed in **[#404](https://github.com/RustingStudio/RustingStrata/pull/404)** *merged*, **[#397](https://github.com/RustingStudio/RustingStrata/pull/397)**, **[#405](https://github.com/RustingStudio/RustingStrata/pull/405)**, **[#423](https://github.com/RustingStudio/RustingStrata/pull/423)**, and **[#424](https://github.com/RustingStudio/RustingStrata/pull/424)**).
+> Want just the standalone **model-agnostic `RustingStrata` RDNA2 patch** (Vulkan HC fusions, `moe_gemv_q` ballot/preload/rpw optimizations, GPU `topk_rows.spv`, WDDM headroom fix, XML tool-call hardening, and Windows/Linux apply scripts for any model)? Grab **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)** (upstreamed in **[#404](https://github.com/RustingStudio/RustingStrata/pull/404)** *merged in v1.8.4*, **[#397](https://github.com/RustingStudio/RustingStrata/pull/397)**, **[#405](https://github.com/RustingStudio/RustingStrata/pull/405)**, **[#423](https://github.com/RustingStudio/RustingStrata/pull/423)**, and **[#424](https://github.com/RustingStudio/RustingStrata/pull/424)**).
 
 ### Measured speed at 128K context (`--ctx 131072`)
 
-Live agentic measurements across **all 5 coding harnesses** (`reasoning_effort: high`, pure sampled `temp=0.6` + DRY `0.8/3`, zero loops, 7,308 / 10,496 GPU experts, `exit=0`, `finish=stop`):
+Controlled, profile-locked **`seed=42` 1024-token progression** on RX 6750 XT (`6,888 / 10,496` GPU experts, `--temp 0.6 --answer-temp 0.25 --dry-multiplier 0.8 --dry-allowed-length 3`, `0 MiB` WDDM spill):
+
+| Build (`RustingStrata` Vulkan, 128K) | Breakout Code | Space Invaders Code | Raft `high` `<think>` | 3-Prompt Mean | Gain vs `ca1ec6f` |
+|---|---:|---:|---:|---:|---:|
+| Earlier `ca1ec6f` + `topk_rows` (LTO) | 71.6 tok/s | 87.2 tok/s | 45.5 tok/s | **68.1 tok/s** | — |
+| Upstream `v1.8.4` (`1430b05` + 4 PRs, multi-token AVX2 CPU MoE) | 98.8 tok/s | 107.3 tok/s | 76.2 tok/s | **94.1 tok/s** | +38.2% |
+| **Patched `v1.8.4` LTO (HC fusions + `moe_gemv_q` ballot/preload/rpw, 143K shortlist)** | **117.9 tok/s** | **131.9 tok/s** | **75.6–82.4 tok/s** | **108.5–110.3 tok/s** | **+59–62%** |
+| **Patched `v1.8.4` LTO + `STRATA_MTP_SHORT_MAX=96000` (live default)** | **119.3 tok/s** | **133.6 tok/s** | **82.4–83.6 tok/s** | **111.8–112.4 tok/s** | **+64.2–65.1%** |
+
+Live agentic measurements across **all 5 coding harnesses** (`reasoning_effort: high`, pure sampled `temp=0.6` + DRY `0.8/3`, zero loops, `exit=0`, `finish=stop`):
 
 | Harness (Live via `llama-swap :8080`) | Real Prompt + Tools | Decode Speed | Draft Accept | Expert Hit | Status |
 |---|---:|---:|---:|---:|---|
@@ -102,7 +111,7 @@ Both `...-00001-of-00002.gguf` (~15.5 GB) and `...-00002-of-00002.gguf` (~11.5 G
 
 ### 2. Build patched `RustingStrata` natively
 
-Checks out verified commit `ca1ec6f` (PR #372 Vulkan `STRATA_KV_HOST=all`), installs our precompiled Vulkan 1.3 GPU [`patches/topk_rows.spv`](patches/topk_rows.spv) shader + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](patches/rustingstrata-rdna2-topk-and-headroom.patch) (standalone patch repo & deep dive: **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)**), and compiles with `RUSTFLAGS="-C target-cpu=native"` (~4 min LTO release build; no `glslc` needed):
+Checks out verified `v1.8.4` commit `1430b05` (multi-token AVX2 CPU MoE + merged PR #404 `moe_combine` wave-sync fix + PR #372 Vulkan `STRATA_KV_HOST=all`), installs our precompiled SPIR-V shaders + [`patches/rustingstrata-rdna2-topk-and-headroom.patch`](patches/rustingstrata-rdna2-topk-and-headroom.patch) (standalone patch repo & deep dive: **[AfroPK/rustingstrata-rdna2-patch](https://github.com/AfroPK/rustingstrata-rdna2-patch)**), and compiles with `RUSTFLAGS="-C target-cpu=native"` (~4 min LTO release build; no `glslc` needed):
 
 ```powershell
 .\scripts\build-rustingstrata.ps1 -InstallDir C:\Tools\rustingstrata-main

@@ -16,7 +16,7 @@
 [CmdletBinding()]
 param(
   [string]$InstallDir = "C:\Tools\rustingstrata-main",
-  [string]$Commit = "ca1ec6f62bf5f8623d67531ed8e1d572570932ba",
+  [string]$Commit = "1430b0515f5403d40064b119c18d6034b43e5dc7",
   [switch]$Latest
 )
 
@@ -30,12 +30,19 @@ foreach ($tool in @("git", "cargo", "rustc")) {
 
 $repoRoot   = Split-Path -Parent $PSScriptRoot
 $patchFile  = Join-Path $repoRoot "patches\rustingstrata-rdna2-topk-and-headroom.patch"
-$topkComp   = Join-Path $repoRoot "patches\topk_rows.comp"
-$topkSpv    = Join-Path $repoRoot "patches\topk_rows.spv"
-$combineSpv = Join-Path $repoRoot "patches\moe_combine.spv"
-$routeSpv   = Join-Path $repoRoot "patches\moe_route.spv"
-foreach ($req in @($patchFile, $topkComp, $topkSpv, $combineSpv, $routeSpv)) {
-  if (-not (Test-Path $req)) { throw "Required patch artifact not found: $req" }
+$spvFiles   = @(
+  "topk_rows.spv",
+  "hc_write_norm.spv",
+  "hc_write_norm_nofp64.spv",
+  "hc_mix_q.spv",
+  "hc_mix_q_nofp64.spv",
+  "gemv_q.spv",
+  "moe_gemv_q.spv"
+)
+if (-not (Test-Path $patchFile)) { throw "Required patch artifact not found: $patchFile" }
+foreach ($spv in $spvFiles) {
+  $p = Join-Path $repoRoot "patches\$spv"
+  if (-not (Test-Path $p)) { throw "Required patch artifact not found: $p" }
 }
 
 if (-not (Test-Path $InstallDir)) {
@@ -60,11 +67,10 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { throw "git checkout failed" }
 
-  Write-Host "[3/4] Installing Vulkan shaders (topk_rows, moe_combine, moe_route) and applying RDNA2 patch..." -ForegroundColor Cyan
-  Copy-Item -Path $topkComp   -Destination (Join-Path $InstallDir "src\vulkan\shaders\topk_rows.comp") -Force
-  Copy-Item -Path $topkSpv    -Destination (Join-Path $InstallDir "src\vulkan\spv\topk_rows.spv") -Force
-  Copy-Item -Path $combineSpv -Destination (Join-Path $InstallDir "src\vulkan\spv\moe_combine.spv") -Force
-  Copy-Item -Path $routeSpv   -Destination (Join-Path $InstallDir "src\vulkan\spv\moe_route.spv") -Force
+  Write-Host "[3/4] Installing precompiled SPIR-V shaders and applying RDNA2 v1.8.4 patch..." -ForegroundColor Cyan
+  foreach ($spv in $spvFiles) {
+    Copy-Item -Path (Join-Path $repoRoot "patches\$spv") -Destination (Join-Path $InstallDir "src\vulkan\spv\$spv") -Force
+  }
   & git apply --check $patchFile 2>$null
   if ($LASTEXITCODE -eq 0) {
     & git apply $patchFile

@@ -51,8 +51,9 @@ $env:STRATA_VK_NO_COND       = "1"    # Skip 40x per-layer conditional rendering
 $env:STRATA_VK_PRIORITY      = "high" # High compute queue priority
 $env:STRATA_NO_PAGEOUT       = "1"    # Prevent OS working-set trimming of resident host expert pages
 $env:STRATA_MOE_PREFETCH     = "1"    # Prefetch next layer's experts into RDNA2's 96 MB Infinity Cache
-$env:STRATA_WDDM_SLACK_MB    = "512"  # Zero WDDM PCIe VRAM spill even with desktop/Parsec/Sunshine (+16-29% vs slack=32 spill)
-$env:STRATA_MTP_ADAPT_THRESH = "7,5"  # Graded partial-MoE MTP depth (>=7 -> 3, >=5 -> 2, <5 -> 1) keeps <think> fast
+$env:STRATA_WDDM_SLACK_MB    = "512"   # Zero WDDM PCIe VRAM spill even with desktop/Parsec/Sunshine (+16-29% vs slack=32 spill)
+$env:STRATA_MTP_ADAPT_THRESH = "7,5"   # Graded partial-MoE MTP depth (>=7 -> 3, >=5 -> 2, <5 -> 1) keeps <think> fast
+$env:STRATA_MTP_SHORT_MAX    = "96000" # Lossless 94.5K English/code MTP shortlist (-36.8% MTP lm_head GPU time, auto-fallback)
 $env:STRATA_NO_UPDATE_CHECK  = "1"
 Remove-Item "Env:STRATA_HA_NO_STAGE" -ErrorAction SilentlyContinue
 
