@@ -12,3 +12,4 @@ providers:
     modelOverrides:
       qwen4-35b-iq3xxs-local:
         contextWindow: 131072
+        maxTokens: 65536

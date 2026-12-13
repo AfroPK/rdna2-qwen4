@@ -98,6 +98,7 @@ $argsList = @(
   "--cache-ram", "2048",
   "--no-webui",
   "--reasoning-effort", "high",
+  "--thinking-budget", "32768",
   "--temp", "0.6",
   "--answer-temp", "0.25",
   "--top-k", "20",
@@ -106,7 +107,7 @@ $argsList = @(
   "--presence-penalty", "0.0",
   "--dry-multiplier", "0.8",
   "--dry-allowed-length", "3",
-  "--max-tokens", "32768"
+  "--max-tokens", "65536"
 )
 
 if ($tailSkip -gt 0) {
