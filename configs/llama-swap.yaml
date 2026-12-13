@@ -21,20 +21,19 @@ macros:
     --cache-ram 2048 --reasoning-effort high --temp 0.6 --answer-temp 0.25 --top-k 20 --top-p 0.95 --min-p 0.01 --presence-penalty 0.0 --dry-multiplier 0.8 --dry-allowed-length 3 --max-tokens 32768
 
 models:
-  # Tuned 128K Vulkan v1.8.4 + HC fusions + moe_gemv_q ballot/preload/rpw + GPU topk_rows + 96K MTP shortlist (6,888-7,308 GPU experts, 0 loops):
-  # Sampled code (seed=42, 1024 tok): 119.3-133.6 tok/s | High-reasoning Raft: 82.4-83.6 tok/s | Mean: 111.8-112.4 tok/s (+64% vs ca1ec6f)
+  # Tuned 128K Vulkan v1.8.4 + Deep-Context All-VRAM 128K q4 KV + Wave32 G=4 GQA + 8-banked qsa_select + HC fusions + moe_gemv_q + GPU topk_rows + 96K MTP shortlist:
+  # 6,195 GPU experts (0 MiB WDDM spill), 1K code 105.8-123.9 tok/s (133.7 peak), 28K code 93.3-96.9 tok/s (103.1 peak),
+  # 28K high 60.0 tok/s (32.3 ms/step vs old 43.3 ms/step, -25.4%!), 55K high 61.6 tok/s (72.6 peak, 38.3 ms/step), 28K prefill 328 pp/s.
   "qwen4-35b-iq3xxs-local":
     aliases: ["qwen4-35b-iq3xxs-128k"]
     env:
       - "STRATA_VK_NO_COOP=1"
-      - "STRATA_KV_HOST=all"
       - "STRATA_VK_DP4=0"
       - "STRATA_VK_NO_TQ=1"
       - "STRATA_VK_NO_COND=1"
       - "STRATA_VK_PRIORITY=high"
       - "STRATA_NO_PAGEOUT=1"
       - "STRATA_MOE_PREFETCH=1"
-      - "STRATA_HA_NO_STAGE=1"
       - "STRATA_WDDM_SLACK_MB=512"
       - "STRATA_MTP_ADAPT_THRESH=7,5"
       - "STRATA_MTP_SHORT_MAX=96000"

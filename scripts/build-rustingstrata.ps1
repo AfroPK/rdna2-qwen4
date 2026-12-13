@@ -37,7 +37,8 @@ $spvFiles   = @(
   "hc_mix_q.spv",
   "hc_mix_q_nofp64.spv",
   "gemv_q.spv",
-  "moe_gemv_q.spv"
+  "moe_gemv_q.spv",
+  "qsa_select.spv"
 )
 if (-not (Test-Path $patchFile)) { throw "Required patch artifact not found: $patchFile" }
 foreach ($spv in $spvFiles) {

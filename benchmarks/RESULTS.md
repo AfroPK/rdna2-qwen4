@@ -130,3 +130,37 @@ We built [`patches/topk_rows.comp`](../patches/topk_rows.comp) → [`patches/top
 | **omp** (default tools ON) | **10,671 tok** · 11 tools | `698 tok` · `exit=0` · `finish=stop` | **90.3 tok/s** | 72.7% | 98.4% |
 | **Hermes** (`model qwen4`) | **24,198 tok** · 32 tools | `1,213 tok` · `exit=0` · `finish=stop` | **83.9 tok/s** | 71.5% | 98.5% |
 | **Pi** (`pi-qwen4.cmd`) | **14,908 tok** · 28 tools | `226 tok` · `exit=0` · `finish=stop` | **81.7 tok/s** *(cold turn 1)* | 78.5% | 91.1% |
+
+---
+
+## Phase 7 — `v1.8.4` Vulkan Kernel Fusions + Deep-Context (25K–114K) All-VRAM 128K `q4` KV Breakthrough (2026-12-13)
+
+### 7A. Short-Context `v1.8.4` + HC Fusions + `moe_gemv_q` + `STRATA_MTP_SHORT_MAX=96000` (`seed=42`, 1024 tok, host-KV `6,888` exp)
+
+| Build (`--ctx 131072`, `temp=0.6`, `answer-temp=0.25`, DRY `0.8/3`) | Breakout Code | Space Invaders Code | Raft `high` `<think>` | 3-Prompt Mean | vs `ca1ec6f` |
+|---|---:|---:|---:|---:|---:|
+| Baseline (`ca1ec6f` + `topk_rows`, LTO) | 71.6 tok/s | 87.2 tok/s | 45.5 tok/s | **68.1 tok/s** | — |
+| Upstream `v1.8.4` (`1430b05` + our 4 PRs, multi-token AVX2 CPU MoE) | 98.8 tok/s | 107.3 tok/s | 76.2 tok/s | **94.1 tok/s** | +38.2% |
+| + `moe_gemv_q` ballot + `nsb=2` preload + `rpw=8192/cols` + HC fusions + DeltaNet `l2_norm` batch | 117.9 tok/s | 131.9 tok/s | 75.6–82.4 tok/s | **108.5–110.3 tok/s** | +59–62% |
+| + Lossless `STRATA_MTP_SHORT_MAX=96000` (`-36.8%` `MTP lm_head`) | **119.3 tok/s** | **133.6 tok/s** | **82.4–83.6 tok/s** | **111.8–112.4 tok/s** | **+64.2–65.1%** |
+
+### 7B. Deep-Context (25K–55K–114K) Profiling & All-VRAM 128K `q4` KV Fix
+
+Profiling a real 24K–52K Pi coding session showed step latency jumping from `~27–28 ms/step` (1K) to `41.6–46.4 ms/step` at 25K–52K context. Hardware profiling (`STRATA_VK_PROF=1` + `vulkan_attn_decode_bench`) isolated 4 root causes:
+1. **AMD Vega `gqa1` workaround pinned RDNA2 wave32 to `G=1` (8× KV reads), while `G=8` at `hd=256` spilled VGPRs (`1.63–1.77×` slower than `G=4`)** → narrowed `gqa1` to `wave64` off-RADV + capped AMD `g_max = 1024` (`G=4` for `hd=256`).
+2. **`STRATA_KV_HOST=all` became a PCIe bottleneck past ~20K:** `blk.40` (dense MTP head) attends all 25K–128K tokens `3×/step`, and 10 QSA layers do `4 × 2,048` scattered KV gathers/step. Moving 128K `q4` KV (`720 MiB`) into VRAM with `G=4` cut attention **`4.2–5.1×`** (`blk.40` 25K: `1,115.9 → 262.1 µs`; `blk.40` 50K: `2,260.6 → 474.6 µs`; QSA `nt=4`: `533.0 → 104.2 µs`).
+3. **`note_short_tokens` cumulative `short_oob > 4` disabled the 96K shortlist** on any 25K–128K code prompt with ≥5 Unicode symbols (`1,719 → 953 µs`) → replaced with `> 5%` prompt ratio + 64-token sliding bitmask.
+4. **`qsa_select.comp` single-bank LDS contention + serial thread-0 walk** → 8-banked `hist[8 * 256]` + parallel `block_scan` (**`2.9–6.3×` faster**: `62.1 → 7.0–9.8 µs` @ 2K, `59.5 → 12.5 µs` @ 25K, `57.2 → 19.9 µs` @ 50K).
+
+| Config (Native LTO, `--ctx 131072`, `temp=0.6`, DRY `0.8/3`, `seed=42`) | GPU Experts | WDDM VRAM (`Local / NonLocal`) | 28K Code (`ms/step`) | 28K `high` (`ms/step`) | 55K `high` (`ms/step`) | 28K / 114K Prefill |
+|---|---:|---|---:|---:|---:|---:|
+| Old Live (`STRATA_KV_HOST=all`, `G=1`, `SLACK=512`) | 6,888 | `10,535 / 856.5 MiB` | 90.4 (`36.6 ms`) | 49.8 (`43.3 ms`) | *(Pi live: `45–48 ms`)* | 294.5 / 148.1 pp/s |
+| All-VRAM `SLACK=256` *(WDDM spilled 263 MiB!)* | 6,417 | `10,522 / 327.7 MiB` *(spill!)* | 94.4 (`33.5 ms`) | 60.9 (`34.1 ms`) | — | 330.9 / — pp/s |
+| **LIVE WINNER: All-VRAM 128K `q4` KV (`G=4`, `8-bank qsa_select`, `SLACK=512`)** | **6,195** | **`10,537 / 64.5 MiB` (0 spill)** | **93.3–96.9** *(103.1 pk, `33.0 ms`)* | **60.0** *(`32.3 ms`, **-25.4%!**)* | **61.6** *(**72.6 pk**, `38.3 ms`)* | **328.7 / 215.7 pp/s** *(+45.6%!)* |
+
+**Live `:8080` verification on the new All-VRAM 128K default:**
+- **1K warm sampled code:** Breakout **`105.8 tok/s`** (`120.6` peak), Space Invaders **`123.9 tok/s`** (`133.7` peak, `27.3 ms/step`).
+- **28K warm multi-turn:** Code **`93.3–96.9 tok/s`** (`103.1` peak), `high` `<think>` **`60.0 tok/s` @ `32.3 ms/step`** (**-25.4%** step latency vs old `43.3 ms/step`), prefill **`328 pp/s`**.
+- **55K deep context:** `high` `<think>` **`61.6 tok/s`** (peaking **`72.6 tok/s`**, `38.3 ms/step`), prefill **`278.6 pp/s`**.
+- **113,907-tok NIAH:** **`PASS=True`** (`COBALT-128K-SIGNAL-8492`), **`215.7 pp/s`** (**+45.6%** over old `148.1 pp/s`), **`54.0 tok/s`** decode, `Local=10,537.4 MiB / NonLocal=64.5 MiB` (**0 MiB spill**).
+- **Streaming `todo` tool call (`high`) & Anthropic `/v1/messages`:** both `PASS` (`json_valid=True`, `ok=True`).
