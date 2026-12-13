@@ -32,7 +32,9 @@ $repoRoot   = Split-Path -Parent $PSScriptRoot
 $patchFile  = Join-Path $repoRoot "patches\rustingstrata-rdna2-topk-and-headroom.patch"
 $topkComp   = Join-Path $repoRoot "patches\topk_rows.comp"
 $topkSpv    = Join-Path $repoRoot "patches\topk_rows.spv"
-foreach ($req in @($patchFile, $topkComp, $topkSpv)) {
+$combineSpv = Join-Path $repoRoot "patches\moe_combine.spv"
+$routeSpv   = Join-Path $repoRoot "patches\moe_route.spv"
+foreach ($req in @($patchFile, $topkComp, $topkSpv, $combineSpv, $routeSpv)) {
   if (-not (Test-Path $req)) { throw "Required patch artifact not found: $req" }
 }
 
@@ -58,9 +60,11 @@ try {
   }
   if ($LASTEXITCODE -ne 0) { throw "git checkout failed" }
 
-  Write-Host "[3/4] Installing Vulkan GPU topk_rows.spv and applying RDNA2 headroom/sampling patch..." -ForegroundColor Cyan
-  Copy-Item -Path $topkComp -Destination (Join-Path $InstallDir "src\vulkan\shaders\topk_rows.comp") -Force
-  Copy-Item -Path $topkSpv  -Destination (Join-Path $InstallDir "src\vulkan\spv\topk_rows.spv") -Force
+  Write-Host "[3/4] Installing Vulkan shaders (topk_rows, moe_combine, moe_route) and applying RDNA2 patch..." -ForegroundColor Cyan
+  Copy-Item -Path $topkComp   -Destination (Join-Path $InstallDir "src\vulkan\shaders\topk_rows.comp") -Force
+  Copy-Item -Path $topkSpv    -Destination (Join-Path $InstallDir "src\vulkan\spv\topk_rows.spv") -Force
+  Copy-Item -Path $combineSpv -Destination (Join-Path $InstallDir "src\vulkan\spv\moe_combine.spv") -Force
+  Copy-Item -Path $routeSpv   -Destination (Join-Path $InstallDir "src\vulkan\spv\moe_route.spv") -Force
   & git apply --check $patchFile 2>$null
   if ($LASTEXITCODE -eq 0) {
     & git apply $patchFile

@@ -98,6 +98,7 @@ $argsList = @(
   "--no-webui",
   "--reasoning-effort", "high",
   "--temp", "0.6",
+  "--answer-temp", "0.25",
   "--top-k", "20",
   "--top-p", "0.95",
   "--min-p", "0.01",
